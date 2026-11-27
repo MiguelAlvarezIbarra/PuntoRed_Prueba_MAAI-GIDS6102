@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../state/app_state.dart';
 
@@ -155,13 +157,76 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    _dlgField(nombre, 'Nombre *'),
-                    _dlgField(pat, 'Apellido paterno *'),
-                    _dlgField(mat, 'Apellido materno *'),
+                    _dlgField(
+                      nombre,
+                      'Nombre *',
+                      caps: TextCapitalization.words,
+                      inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
+                    ),
+                    _dlgField(
+                      pat,
+                      'Apellido paterno *',
+                      caps: TextCapitalization.words,
+                      inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
+                    ),
+                    _dlgField(
+                      mat,
+                      'Apellido materno *',
+                      caps: TextCapitalization.words,
+                      inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
+                    ),
                     if (!isEdit) ...[
-                      _dlgField(fecha, 'Fecha nacimiento (AAAA-MM-DD) *'),
-                      _dlgField(curp, 'CURP (18) *'),
-                      _dlgField(rfc, 'RFC (12-13) *'),
+                      _dlgField(
+                        fecha,
+                        'Fecha nacimiento (AAAA-MM-DD) *',
+                        keyboard: TextInputType.datetime,
+                        inputFormatters: [
+                          NoWhitespaceFormatter(
+                            maxLength: 10,
+                            denyPattern: RegExp(r'[^0-9-]'),
+                          ),
+                        ],
+                        validator: (v) => (v == null ||
+                                !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v.trim()) ||
+                                !AppFormatters.esMayorDeEdad(v.trim()))
+                            ? 'Formato AAAA-MM-DD (mayor de 18 años)'
+                            : null,
+                      ),
+                      _dlgField(
+                        curp,
+                        'CURP (18) *',
+                        caps: TextCapitalization.characters,
+                        inputFormatters: [
+                          NoWhitespaceFormatter(
+                            maxLength: 18,
+                            uppercase: true,
+                            denyPattern: RegExp(r'[^A-Z0-9]'),
+                          ),
+                        ],
+                        validator: (v) =>
+                            (v == null || !RegExp(r'^[A-Z0-9]{18}$').hasMatch(v.trim().toUpperCase()))
+                                ? 'CURP de 18 caracteres alfanuméricos'
+                                : null,
+                      ),
+                      _dlgField(
+                        rfc,
+                        'RFC (12-13) *',
+                        caps: TextCapitalization.characters,
+                        inputFormatters: [
+                          NoWhitespaceFormatter(
+                            maxLength: 13,
+                            uppercase: true,
+                            denyPattern: RegExp(r'[^A-Z0-9Ñ&]'),
+                          ),
+                        ],
+                        validator: (v) =>
+                            (v == null || !RegExp(r'^[A-Z0-9Ñ&]{12,13}$').hasMatch(v.trim().toUpperCase()))
+                                ? 'RFC de 12 o 13 caracteres válidos'
+                                : null,
+                      ),
                     ],
                     DropdownButtonFormField<String>(
                       initialValue: sexo,
@@ -205,18 +270,103 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       onChanged: (v) => setModalState(() => estadoCivil = v ?? 'Soltero'),
                     ),
                     const SizedBox(height: 8),
-                    _dlgField(correo, 'Correo *'),
-                    _dlgField(tel, 'Teléfono móvil (10) *'),
-                    _dlgField(ocup, 'Ocupación *'),
-                    _dlgField(emp, 'Empresa *'),
-                    _dlgField(ing, 'Ingreso mensual *'),
-                    if (!isEdit) _dlgField(pwd, 'Contraseña (mín 8) *', obscure: true),
-                    _dlgField(calle, 'Calle *'),
-                    _dlgField(ext, 'Núm. exterior *'),
-                    _dlgField(col, 'Colonia *'),
-                    _dlgField(mun, 'Municipio *'),
-                    _dlgField(est, 'Estado *'),
-                    _dlgField(cp, 'Código Postal (5) *'),
+                    _dlgField(
+                      correo,
+                      'Correo *',
+                      keyboard: TextInputType.emailAddress,
+                      inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
+                      validator: (v) => (v == null ||
+                              !RegExp(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,15}$')
+                                  .hasMatch(v.trim()))
+                          ? 'Correo inválido'
+                          : null,
+                    ),
+                    _dlgField(
+                      tel,
+                      'Teléfono móvil (10) *',
+                      keyboard: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      validator: (v) =>
+                          (v == null || !RegExp(r'^\d{10}$').hasMatch(v.trim()))
+                              ? 'Debe tener 10 dígitos'
+                              : null,
+                    ),
+                    _dlgField(
+                      ocup,
+                      'Ocupación *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    ),
+                    _dlgField(
+                      emp,
+                      'Empresa *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    ),
+                    _dlgField(
+                      ing,
+                      'Ingreso mensual *',
+                      keyboard: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        DecimalInputFormatter(maxIntegerDigits: 8, maxDecimalDigits: 2),
+                      ],
+                      validator: (v) {
+                        final d = double.tryParse(v?.trim() ?? '');
+                        if (d == null || d <= 0 || d > 10000000) {
+                          return 'Monto válido (1 a 10,000,000)';
+                        }
+                        return null;
+                      },
+                    ),
+                    if (!isEdit)
+                      _dlgField(
+                        pwd,
+                        'Contraseña (mín 8) *',
+                        obscure: true,
+                        inputFormatters: [NoWhitespaceFormatter(maxLength: 72)],
+                        validator: (v) => (v == null || !RegExp(r'^\S{8,72}$').hasMatch(v))
+                            ? '8 a 72 caracteres sin espacios'
+                            : null,
+                      ),
+                    _dlgField(
+                      calle,
+                      'Calle *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    ),
+                    _dlgField(
+                      ext,
+                      'Núm. exterior *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 20)],
+                    ),
+                    _dlgField(
+                      col,
+                      'Colonia *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    ),
+                    _dlgField(
+                      mun,
+                      'Municipio *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    ),
+                    _dlgField(
+                      est,
+                      'Estado *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 60)],
+                    ),
+                    _dlgField(
+                      cp,
+                      'Código Postal (5) *',
+                      keyboard: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(5),
+                      ],
+                      validator: (v) =>
+                          (v == null || !RegExp(r'^\d{5}$').hasMatch(v.trim()))
+                              ? '5 dígitos requeridos'
+                              : null,
+                    ),
                     DropdownButtonFormField<String>(
                       initialValue: pais,
                       isExpanded: true,
@@ -245,52 +395,54 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
               onPressed: () async {
                 if (!(formKey.currentState?.validate() ?? false)) return;
                 try {
+                  String cleanSpaces(String raw) =>
+                      raw.trim().replaceAll(RegExp(r'\s+'), ' ');
                   final domicilioPayload = <String, dynamic>{
-                    'calle': calle.text.trim(),
-                    'numeroExterior': ext.text.trim(),
-                    'colonia': col.text.trim(),
-                    'municipio': mun.text.trim(),
-                    'estado': est.text.trim(),
+                    'calle': cleanSpaces(calle.text),
+                    'numeroExterior': cleanSpaces(ext.text),
+                    'colonia': cleanSpaces(col.text),
+                    'municipio': cleanSpaces(mun.text),
+                    'estado': cleanSpaces(est.text),
                     'codigoPostal': cp.text.trim(),
                     'pais': pais,
                   };
                   if (isEdit) {
                     await widget.appState.api.actualizarCliente({
                       'rfc': existing.rfc,
-                      'nombre': nombre.text.trim(),
+                      'nombre': cleanSpaces(nombre.text),
                       if (existing.segundoNombre != null) 'segundoNombre': existing.segundoNombre,
-                      'apellidoPaterno': pat.text.trim(),
-                      'apellidoMaterno': mat.text.trim(),
+                      'apellidoPaterno': cleanSpaces(pat.text),
+                      'apellidoMaterno': cleanSpaces(mat.text),
                       'sexo': sexo,
                       'nacionalidad': nacionalidad,
                       'estadoCivil': estadoCivil,
-                      'correo': correo.text.trim(),
+                      'correo': correo.text.trim().toLowerCase(),
                       'telefonoMovil': tel.text.trim(),
                       if (existing.telefonoAlternativo != null)
                         'telefonoAlternativo': existing.telefonoAlternativo,
-                      'ocupacion': ocup.text.trim(),
-                      'empresa': emp.text.trim(),
+                      'ocupacion': cleanSpaces(ocup.text),
+                      'empresa': cleanSpaces(emp.text),
                       'ingresoMensual': double.tryParse(ing.text.trim()) ?? 10000,
                       'domicilio': domicilioPayload,
                     });
                   } else {
                     await widget.appState.api.registrarClienteAdmin({
                       'rol': rol,
-                      'nombre': nombre.text.trim(),
-                      'apellidoPaterno': pat.text.trim(),
-                      'apellidoMaterno': mat.text.trim(),
+                      'nombre': cleanSpaces(nombre.text),
+                      'apellidoPaterno': cleanSpaces(pat.text),
+                      'apellidoMaterno': cleanSpaces(mat.text),
                       'fechaNacimiento': fecha.text.trim(),
                       'curp': curp.text.trim().toUpperCase(),
                       'rfc': rfc.text.trim().toUpperCase(),
                       'sexo': sexo,
                       'nacionalidad': nacionalidad,
                       'estadoCivil': estadoCivil,
-                      'correo': correo.text.trim(),
+                      'correo': correo.text.trim().toLowerCase(),
                       'telefonoMovil': tel.text.trim(),
-                      'ocupacion': ocup.text.trim(),
-                      'empresa': emp.text.trim(),
+                      'ocupacion': cleanSpaces(ocup.text),
+                      'empresa': cleanSpaces(emp.text),
                       'ingresoMensual': double.tryParse(ing.text.trim()) ?? 10000,
-                      'password': pwd.text,
+                      'password': pwd.text.trim(),
                       'domicilio': domicilioPayload,
                     });
                   }
@@ -319,18 +471,29 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     }
   }
 
-  Widget _dlgField(TextEditingController c, String label, {bool obscure = false}) {
+  Widget _dlgField(
+    TextEditingController c,
+    String label, {
+    bool obscure = false,
+    TextInputType? keyboard,
+    TextCapitalization caps = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextFormField(
         controller: c,
         obscureText: obscure,
+        keyboardType: keyboard,
+        textCapitalization: caps,
+        inputFormatters: inputFormatters,
         decoration: InputDecoration(
           labelText: label,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
-        validator: (v) => (v == null || v.trim().isEmpty) ? 'Requerido' : null,
+        validator: validator ?? (v) => (v == null || v.trim().isEmpty) ? 'Requerido' : null,
       ),
     );
   }
@@ -372,6 +535,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                   Expanded(
                     child: TextField(
                       controller: _searchCtrl,
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
                       decoration: const InputDecoration(
                         hintText: 'Filtrar por nombre...',
                         prefixIcon: Icon(Icons.search_rounded),
@@ -402,6 +566,13 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       child: TextField(
                         controller: _rfcCtrl,
                         textCapitalization: TextCapitalization.characters,
+                        inputFormatters: [
+                          NoWhitespaceFormatter(
+                            maxLength: 13,
+                            uppercase: true,
+                            denyPattern: RegExp(r'[^A-Z0-9Ñ&]'),
+                          ),
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'RFC',
                           border: OutlineInputBorder(),
@@ -415,6 +586,13 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       child: TextField(
                         controller: _curpCtrl,
                         textCapitalization: TextCapitalization.characters,
+                        inputFormatters: [
+                          NoWhitespaceFormatter(
+                            maxLength: 18,
+                            uppercase: true,
+                            denyPattern: RegExp(r'[^A-Z0-9]'),
+                          ),
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'CURP',
                           border: OutlineInputBorder(),
@@ -431,6 +609,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                     Expanded(
                       child: TextField(
                         controller: _correoFilterCtrl,
+                        inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
                         decoration: const InputDecoration(
                           labelText: 'Correo',
                           border: OutlineInputBorder(),

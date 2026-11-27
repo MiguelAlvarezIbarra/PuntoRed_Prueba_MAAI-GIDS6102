@@ -30,15 +30,17 @@ export const ServiceLogo: React.FC<ServiceLogoProps> = ({
   size = 44,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const safeLogoUrl =
+    logoUrl && /^https?:\/\//i.test(logoUrl.trim()) ? logoUrl.trim() : null;
 
-  if (logoUrl && !imgError) {
+  if (safeLogoUrl && !imgError) {
     return (
       <div
         className="rounded-3 bg-white border d-flex align-items-center justify-content-center flex-shrink-0 overflow-hidden p-1 shadow-xs"
         style={{ width: size, height: size }}
       >
         <img
-          src={logoUrl}
+          src={safeLogoUrl}
           alt={name}
           onError={() => setImgError(true)}
           style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}

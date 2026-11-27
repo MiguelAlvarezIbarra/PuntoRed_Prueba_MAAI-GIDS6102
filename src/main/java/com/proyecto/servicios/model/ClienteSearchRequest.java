@@ -2,6 +2,7 @@ package com.proyecto.servicios.model;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -16,11 +17,16 @@ import java.time.LocalDate;
 @Setter
 @NoArgsConstructor
 public class ClienteSearchRequest {
+    @Size(max = 100)
     private String nombre;
+    @Size(max = 20)
     private String rfc;
+    @Size(max = 20)
     private String curp;
     @JsonAlias("cuenta")
+    @Size(max = 25)
     private String numeroCuenta;
+    @Size(max = 100)
     private String correo;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")

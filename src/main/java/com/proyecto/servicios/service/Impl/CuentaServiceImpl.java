@@ -13,9 +13,12 @@ import com.proyecto.servicios.repositorys.sf.CuentaRepository;
 import com.proyecto.servicios.service.CuentaService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
@@ -25,6 +28,7 @@ public class CuentaServiceImpl implements CuentaService {
     private static final String ESTATUS_ACTIVA = "ACTIVA";
 
     private final CuentaRepository cuentaRepository;
+    private final ConcurrentHashMap<String, Object> locksPorCuenta = new ConcurrentHashMap<>();
 
     public CuentaServiceImpl(CuentaRepository cuentaRepository) {
         this.cuentaRepository = cuentaRepository;
@@ -57,6 +61,29 @@ public class CuentaServiceImpl implements CuentaService {
     }
 
     @Override
+    public ListaCuentasResponse obtenerCuentasActivasPorCliente(Integer clienteId) {
+        List<CuentaData> data = cuentaRepository.findByCliente_Id(clienteId).stream()
+                .filter(c -> ESTATUS_ACTIVA.equalsIgnoreCase(c.getEstatus()))
+                .map(this::toData)
+                .toList();
+        ListaCuentasResponse response = new ListaCuentasResponse();
+        response.setCuentas(data);
+        response.setCodigo(0);
+        response.setMensaje(MENSAJE_EXITO);
+        return response;
+    }
+
+    @Override
+    public boolean cuentaPerteneceACliente(String numeroCuenta, Integer clienteId) {
+        if (numeroCuenta == null || clienteId == null) {
+            return false;
+        }
+        return cuentaRepository.findByNumeroCuenta(numeroCuenta.trim())
+                .map(c -> c.getCliente() != null && clienteId.equals(c.getCliente().getId()))
+                .orElse(false);
+    }
+
+    @Override
     public SaldoResponse consultarSaldo(String numeroCuenta) {
         log.info("Inicio consultarSaldo - numeroCuenta={}", numeroCuenta);
         Cuenta cuenta = cuentaRepository.findByNumeroCuenta(numeroCuenta)
@@ -71,31 +98,33 @@ public class CuentaServiceImpl implements CuentaService {
     }
 
     @Override
+    @Transactional
     public SaldoResponse abonarSaldo(CuentaAbonoRequest request) {
-        log.info("Inicio abonarSaldo - numeroCuenta={}", request.getNumeroCuenta());
-        Cuenta cuenta = cuentaRepository.findByNumeroCuenta(request.getNumeroCuenta())
-                .orElseThrow(() -> new ValidacionException(MensajeError.CUENTA_NO_ENCONTRADA));
+        String cuentaKey = request.getNumeroCuenta().trim();
+        Object lock = locksPorCuenta.computeIfAbsent(cuentaKey, k -> new Object());
+        synchronized (lock) {
+            log.info("Inicio abonarSaldo - numeroCuenta={}", cuentaKey);
+            Cuenta cuenta = cuentaRepository.findByNumeroCuenta(cuentaKey)
+                    .orElseThrow(() -> new ValidacionException(MensajeError.CUENTA_NO_ENCONTRADA));
 
-        Cliente cliente = cuenta.getCliente();
-        if (cliente == null || Boolean.FALSE.equals(cliente.getActivo()) || !ESTATUS_ACTIVA.equalsIgnoreCase(cuenta.getEstatus())) {
-            throw new ValidacionException(MensajeError.CLIENTE_INACTIVO_MODIFICACION);
+            Cliente cliente = cuenta.getCliente();
+            if (cliente == null || Boolean.FALSE.equals(cliente.getActivo()) || !ESTATUS_ACTIVA.equalsIgnoreCase(cuenta.getEstatus())) {
+                throw new ValidacionException(MensajeError.CLIENTE_INACTIVO_MODIFICACION);
+            }
+
+            BigDecimal montoLimpio = request.getMonto().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal saldoBase = cuenta.getSaldo() != null ? cuenta.getSaldo() : BigDecimal.ZERO;
+            cuenta.setSaldo(saldoBase.add(montoLimpio).setScale(2, RoundingMode.HALF_UP));
+            cuentaRepository.save(cuenta);
+
+            SaldoResponse response = new SaldoResponse();
+            response.setNumeroCuenta(cuenta.getNumeroCuenta());
+            response.setSaldo(cuenta.getSaldo());
+            response.setCodigo(0);
+            response.setMensaje("Abono realizado correctamente");
+            log.info("Fin abonarSaldo - numeroCuenta={}", cuentaKey);
+            return response;
         }
-
-        BigDecimal montoLimpio = request.getMonto().stripTrailingZeros();
-        if (montoLimpio.scale() < 0) {
-            montoLimpio = montoLimpio.setScale(0);
-        }
-
-        cuenta.setSaldo(cuenta.getSaldo().add(montoLimpio));
-        cuentaRepository.save(cuenta);
-
-        SaldoResponse response = new SaldoResponse();
-        response.setNumeroCuenta(cuenta.getNumeroCuenta());
-        response.setSaldo(cuenta.getSaldo());
-        response.setCodigo(0);
-        response.setMensaje("Abono realizado correctamente");
-        log.info("Fin abonarSaldo - numeroCuenta={}", request.getNumeroCuenta());
-        return response;
     }
 
     private CuentaData toData(Cuenta cuenta) {

@@ -11,6 +11,10 @@ public interface CuentaService {
 
     ListaCuentasResponse obtenerCuentasActivas();
 
+    ListaCuentasResponse obtenerCuentasActivasPorCliente(Integer clienteId);
+
+    boolean cuentaPerteneceACliente(String numeroCuenta, Integer clienteId);
+
     SaldoResponse consultarSaldo(String numeroCuenta);
 
     SaldoResponse abonarSaldo(CuentaAbonoRequest request);

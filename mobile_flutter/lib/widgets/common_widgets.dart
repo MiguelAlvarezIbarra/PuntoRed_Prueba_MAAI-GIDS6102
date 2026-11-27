@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../state/app_state.dart';
 
@@ -38,7 +39,8 @@ class ServiceLogoWidget extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final cleanUrl = logoUrl?.trim();
 
-    if (cleanUrl != null && cleanUrl.startsWith('http')) {
+    if (cleanUrl != null &&
+        (cleanUrl.startsWith('https://') || cleanUrl.startsWith('http://'))) {
       return Container(
         width: size,
         height: size,
@@ -227,6 +229,8 @@ Future<void> showEnvironmentDialog(BuildContext context, AppState state) async {
           const SizedBox(height: 12),
           TextField(
             controller: ctrl,
+            keyboardType: TextInputType.url,
+            inputFormatters: [NoWhitespaceFormatter(maxLength: 200)],
             decoration: const InputDecoration(
               labelText: 'URL Base del Backend',
               border: OutlineInputBorder(),
@@ -241,7 +245,11 @@ Future<void> showEnvironmentDialog(BuildContext context, AppState state) async {
         ),
         FilledButton(
           onPressed: () async {
-            await state.updateBaseUrl(ctrl.text);
+            final clean = ctrl.text.trim();
+            if (!clean.startsWith('https://') && !clean.startsWith('http://')) {
+              return;
+            }
+            await state.updateBaseUrl(clean);
             if (ctx.mounted) Navigator.of(ctx).pop();
           },
           child: const Text('Guardar'),

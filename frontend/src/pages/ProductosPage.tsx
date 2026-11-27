@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
 import type { CatalogoCategoriaItem, CatalogoServicioItem } from '../types/api';
 import { formatCurrency } from '../utils/formatters';
+import { sanitizeSingleSpaceText } from '../utils/inputSanitizers';
 
 interface ProductosPageProps {
   onSelectServicioParaPago: (servicio: CatalogoServicioItem) => void;
@@ -266,7 +267,8 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
                 className="form-control"
                 placeholder="Buscar servicio, convenio, operador, descripción o código..."
                 value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
+                maxLength={80}
+                onChange={(e) => setBusqueda(sanitizeSingleSpaceText(e.target.value, 80))}
               />
               {busqueda && (
                 <button

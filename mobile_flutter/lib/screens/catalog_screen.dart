@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
@@ -150,6 +151,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               const SizedBox(height: 10),
               TextField(
+                inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
                 decoration: const InputDecoration(
                   hintText: 'Buscar servicio, operador, convenio o código...',
                   prefixIcon: Icon(Icons.search_rounded),

@@ -27,18 +27,18 @@ public class ClienteActualizaRequest {
     private String rfc;
 
     @NotBlank(message = "El nombre es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "El nombre solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "El nombre solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String nombre;
 
-    @Pattern(regexp = "^[\\p{L} ]{0,50}$", message = "El segundo nombre solo debe contener letras y espacios")
+    @Pattern(regexp = "^(?:(?=.{1,50}$)[\\p{L}]+(?: [\\p{L}]+)*)?$", message = "El segundo nombre solo permite letras con un solo espacio entre palabras")
     private String segundoNombre;
 
     @NotBlank(message = "El apellido paterno es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "El apellido paterno solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "El apellido paterno solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String apellidoPaterno;
 
     @NotBlank(message = "El apellido materno es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "El apellido materno solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "El apellido materno solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String apellidoMaterno;
 
     @NotBlank(message = "El sexo es obligatorio")
@@ -46,6 +46,7 @@ public class ClienteActualizaRequest {
     private String sexo;
 
     @NotBlank(message = "La nacionalidad es obligatoria")
+    @Size(max = 60, message = "La nacionalidad no debe exceder 60 caracteres")
     private String nacionalidad;
 
     @NotBlank(message = "El estado civil es obligatorio")
@@ -56,7 +57,10 @@ public class ClienteActualizaRequest {
     private String estadoCivil;
 
     @NotBlank(message = "El correo es obligatorio")
-    @Email(message = "El correo debe tener un formato valido")
+    @Pattern(
+            regexp = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,15}$",
+            message = "El correo debe tener un formato valido sin espacios"
+    )
     @Size(max = 100, message = "El correo no debe exceder 100 caracteres")
     private String correo;
 
@@ -64,18 +68,27 @@ public class ClienteActualizaRequest {
     @Pattern(regexp = "^\\d{10}$", message = "El telefono movil debe contener exactamente 10 digitos")
     private String telefonoMovil;
 
-    @Pattern(regexp = "^\\d{10}$", message = "El telefono alternativo debe contener exactamente 10 digitos")
+    @Pattern(regexp = "^(\\d{10})?$", message = "El telefono alternativo debe contener exactamente 10 digitos")
     private String telefonoAlternativo;
 
     @NotBlank(message = "La ocupacion es obligatoria")
+    @Pattern(
+            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La ocupacion contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+    )
     private String ocupacion;
 
     @NotBlank(message = "La empresa es obligatoria")
+    @Pattern(
+            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La empresa contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+    )
     private String empresa;
 
     @NotNull(message = "El ingreso mensual es obligatorio")
     @DecimalMin(value = "0.01", message = "El ingreso mensual debe ser mayor a cero")
-    @Digits(integer = 10, fraction = 2, message = "Formato de dinero inválido (máximo 2 decimales)")
+    @DecimalMax(value = "99999999.99", message = "El ingreso mensual excede el limite permitido")
+    @Digits(integer = 8, fraction = 2, message = "Formato de dinero inválido (máximo 2 decimales)")
     private BigDecimal ingresoMensual;
 
     @NotNull(message = "El domicilio es obligatorio")

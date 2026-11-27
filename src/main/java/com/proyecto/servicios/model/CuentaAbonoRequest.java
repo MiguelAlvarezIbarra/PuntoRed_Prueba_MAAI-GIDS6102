@@ -1,5 +1,6 @@
 package com.proyecto.servicios.model;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -25,6 +26,7 @@ public class CuentaAbonoRequest {
 
     @NotNull(message = "Código 1: El monto a abonar es obligatorio")
     @DecimalMin(value = "0.01", message = "Código 2: El monto a abonar debe ser mayor a cero")
-    @Digits(integer = 10, fraction = 2, message = "Código 6: Formato de dinero inválido (máximo 2 decimales)")
+    @DecimalMax(value = "10000000.00", message = "Código 2: El monto maximo por abono es 10,000,000.00")
+    @Digits(integer = 8, fraction = 2, message = "Código 6: Formato de dinero inválido (máximo 2 decimales)")
     private BigDecimal monto;
 }

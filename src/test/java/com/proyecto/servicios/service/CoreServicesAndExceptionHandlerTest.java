@@ -394,6 +394,7 @@ class CoreServicesAndExceptionHandlerTest {
         lenient().when(cb.coalesce(any(), anyString())).thenReturn(exprStr);
         lenient().when(cb.lower(any())).thenReturn(exprStr);
         lenient().when(cb.like(any(), anyString())).thenReturn(pred);
+        lenient().when(cb.like(any(), anyString(), any(Character.class))).thenReturn(pred);
         lenient().when(cb.equal(any(), any())).thenReturn(pred);
         lenient().when(cb.greaterThanOrEqualTo(any(), any(LocalDateTime.class))).thenReturn(pred);
         lenient().when(cb.lessThanOrEqualTo(any(), any(LocalDateTime.class))).thenReturn(pred);
@@ -515,37 +516,54 @@ class CoreServicesAndExceptionHandlerTest {
         assertThat(clienteController.reactivarCliente("Bearer adm", new ClienteReactivarRequest()).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(clienteController.buscarDinamico("Bearer ok", new ClienteSearchRequest()).getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        // 4. CuentaController
+        // 4. CuentaController (con control de sesion y pertenencia por clienteId)
         CuentaService cuentaServiceMock = mock(CuentaService.class);
-        CuentaController cuentaController = new CuentaController(cuentaServiceMock);
+        CuentaController cuentaController = new CuentaController(cuentaServiceMock, seguridadGuard);
+        when(seguridadGuard.exigirToken("Bearer ok")).thenReturn(new InfoToken(5, Roles.USUARIO_NORMAL));
+        when(cuentaServiceMock.cuentaPerteneceACliente("123456789012345678", 5)).thenReturn(true);
         CuentaConsultaRequest consultaReq = new CuentaConsultaRequest();
         consultaReq.setNumeroCuenta("123456789012345678");
+        CuentaAbonoRequest abonoReq = new CuentaAbonoRequest();
+        abonoReq.setNumeroCuenta("123456789012345678");
+        abonoReq.setMonto(new BigDecimal("10.00"));
         when(cuentaServiceMock.obtenerCuentaPorNumero(any())).thenReturn(new CuentaResponse());
-        when(cuentaServiceMock.obtenerCuentasActivas()).thenReturn(new ListaCuentasResponse());
+        when(cuentaServiceMock.obtenerCuentasActivasPorCliente(5)).thenReturn(new ListaCuentasResponse());
         when(cuentaServiceMock.consultarSaldo(any())).thenReturn(new SaldoResponse());
         when(cuentaServiceMock.abonarSaldo(any())).thenReturn(new SaldoResponse());
 
-        assertThat(cuentaController.obtenerCuenta(consultaReq).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(cuentaController.obtenerActivas().getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(cuentaController.consultarSaldo(consultaReq).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(cuentaController.abonarSaldo(new CuentaAbonoRequest()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(cuentaController.obtenerCuenta("Bearer ok", consultaReq).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(cuentaController.obtenerActivas("Bearer ok").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(cuentaController.consultarSaldo("Bearer ok", consultaReq).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(cuentaController.abonarSaldo("Bearer ok", abonoReq).getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        // 5. PagoController
+        // Bloqueo IDOR en cuentas de terceros
+        when(cuentaServiceMock.cuentaPerteneceACliente("999999999999999999", 5)).thenReturn(false);
+        CuentaConsultaRequest otraReq = new CuentaConsultaRequest();
+        otraReq.setNumeroCuenta("999999999999999999");
+        assertThrows(ValidacionException.class, () -> cuentaController.consultarSaldo("Bearer ok", otraReq));
+
+        // 5. PagoController (con control de sesion y pertenencia por clienteId)
         PagoService pagoServiceMock = mock(PagoService.class);
-        PagoController pagoController = new PagoController(pagoServiceMock);
+        PagoController pagoController = new PagoController(pagoServiceMock, seguridadGuard, cuentaServiceMock);
+        SolicitudPin2faRequest pinReq = new SolicitudPin2faRequest();
+        pinReq.setNumeroCuenta("123456789012345678");
+        PagoRequest legacyPagoReq = new PagoRequest();
+        legacyPagoReq.setNumeroCuenta("123456789012345678");
         when(pagoServiceMock.enviarPin2fa(any())).thenReturn(new Pin2faResponse());
         when(pagoServiceMock.realizarPago(any())).thenReturn(new PagoResponse());
-        assertThat(pagoController.enviarPin2fa(new SolicitudPin2faRequest()).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(pagoController.realizarPago(new PagoRequest()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(pagoController.enviarPin2fa("Bearer ok", pinReq).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(pagoController.realizarPago("Bearer ok", legacyPagoReq).getStatusCode()).isEqualTo(HttpStatus.OK);
+        pinReq.setNumeroCuenta("999999999999999999");
+        assertThrows(ValidacionException.class, () -> pagoController.enviarPin2fa("Bearer ok", pinReq));
 
         // 6. ProductoController
         ProductoService productoServiceMock = mock(ProductoService.class);
-        ProductoController productoController = new ProductoController(productoServiceMock);
+        ProductoController productoController = new ProductoController(productoServiceMock, seguridadGuard, adminGuardMock);
         when(productoServiceMock.obtenerProductos()).thenReturn(Collections.emptyList()).thenReturn(List.of(new ProductoData()));
         when(productoServiceMock.sincronizarProductos()).thenReturn(5);
-        assertThat(productoController.getProductos().getBody().getCodigo()).isNotZero();
-        assertThat(productoController.getProductos().getBody().getCodigo()).isZero();
-        assertThat(productoController.forceSyncProductos().getBody().getData()).isEqualTo(5);
+        assertThat(productoController.getProductos("Bearer ok").getBody().getCodigo()).isNotZero();
+        assertThat(productoController.getProductos("Bearer ok").getBody().getCodigo()).isZero();
+        assertThat(productoController.forceSyncProductos("Bearer adm").getBody().getData()).isEqualTo(5);
     }
 
     @Test
@@ -653,6 +671,73 @@ class CoreServicesAndExceptionHandlerTest {
         assertThat(authResp.isTokenValido()).isFalse();
         authResp.setToken("jwt-real");
         assertThat(authResp.isTokenValido()).isTrue();
+    }
+
+    @Test
+    void seguridadEndurecimiento_bloqueaEspaciosMultiplesSqliXssYTokenRevocado() {
+        // 1. InputSanitizer contra null bytes, HTML y URLs javascript:
+        assertThat(com.proyecto.servicios.util.InputSanitizer.limpiarControl("hola\u0000mundo")).isEqualTo("holamundo");
+        assertThat(com.proyecto.servicios.util.InputSanitizer.colapsarEspacios("  Miguel     Ibarra  ")).isEqualTo("Miguel Ibarra");
+        assertThat(com.proyecto.servicios.util.InputSanitizer.limpiarUrlImagen("javascript:alert(1)")).isNull();
+        assertThat(com.proyecto.servicios.util.InputSanitizer.limpiarUrlImagen("https://gestopago.net/logo.png"))
+                .isEqualTo("https://gestopago.net/logo.png");
+
+        // 2. Validaciones DTO (Bean Validation) contra multiples espacios, solo espacios, XSS y passwords en blanco
+        jakarta.validation.Validator validator = jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+
+        ClienteRequest reqValido = crearClienteRequestBase();
+        reqValido.setCurp("GODJ900515HDFZRN01");
+        reqValido.setEstadoCivil("Soltero");
+        reqValido.setNombre("Miguel Ibarra");
+        reqValido.setOcupacion("Ingeniero de Software");
+        reqValido.setEmpresa("PuntoRed S.A.");
+        reqValido.setIngresoMensual(new BigDecimal("15000.00"));
+        assertThat(validator.validate(reqValido)).isEmpty();
+
+        ClienteRequest reqMultiEspacios = crearClienteRequestBase();
+        reqMultiEspacios.setCurp("GODJ900515HDFZRN01");
+        reqMultiEspacios.setEstadoCivil("Soltero");
+        reqMultiEspacios.setNombre("Miguel       Ibarra");
+        reqMultiEspacios.setOcupacion("Ingeniero");
+        reqMultiEspacios.setEmpresa("PuntoRed");
+        reqMultiEspacios.setIngresoMensual(new BigDecimal("15000.00"));
+        assertThat(validator.validate(reqMultiEspacios)).isNotEmpty();
+
+        ClienteRequest reqSoloEspaciosYInyeccion = crearClienteRequestBase();
+        reqSoloEspaciosYInyeccion.setCurp("GODJ900515HDFZRN01");
+        reqSoloEspaciosYInyeccion.setEstadoCivil("Soltero");
+        reqSoloEspaciosYInyeccion.setIngresoMensual(new BigDecimal("15000.00"));
+        reqSoloEspaciosYInyeccion.setNombre("   ");
+        reqSoloEspaciosYInyeccion.setApellidoPaterno("Gomez' OR 1=1--");
+        reqSoloEspaciosYInyeccion.setOcupacion("<script>");
+        reqSoloEspaciosYInyeccion.setEmpresa("Empresa");
+        reqSoloEspaciosYInyeccion.setPassword("        ");
+        assertThat(validator.validate(reqSoloEspaciosYInyeccion)).hasSizeGreaterThanOrEqualTo(4);
+
+        LoginRequest loginConEspacios = new LoginRequest();
+        loginConEspacios.setCorreo("user @test.com");
+        loginConEspacios.setPassword("     ");
+        assertThat(validator.validate(loginConEspacios)).hasSizeGreaterThanOrEqualTo(2);
+
+        // 3. SeguridadGuard y AdminGuard bloquean sesiones cerradas con logout o clientes inactivos
+        JwtUtil jwtUtil = new JwtUtil(LLAVE_JWT_B64, 15L);
+        String jwtUser = jwtUtil.generar(22, "h22", Roles.USUARIO_NORMAL);
+        String jwtAdmin = jwtUtil.generar(1, "h1", Roles.ADMIN);
+
+        Usuario usrCerrado = new Usuario();
+        usrCerrado.setSesionActiva(false);
+        when(usuarioRepository.findByCliente_Id(22)).thenReturn(Optional.of(usrCerrado));
+        SeguridadGuard guardConBd = new SeguridadGuard(jwtUtil, clienteRepository, usuarioRepository);
+        assertThrows(ValidacionException.class, () -> guardConBd.exigirToken("Bearer " + jwtUser));
+
+        usrCerrado.setSesionActiva(true);
+        assertThat(guardConBd.exigirToken("Bearer " + jwtUser).getClienteId()).isEqualTo(22);
+
+        Usuario admInactivo = new Usuario();
+        admInactivo.setSesionActiva(false);
+        when(usuarioRepository.findByCliente_Id(1)).thenReturn(Optional.of(admInactivo));
+        AdminGuard adminGuardBd = new AdminGuard(jwtUtil, usuarioRepository);
+        assertThrows(ValidacionException.class, () -> adminGuardBd.exigirAdmin("Bearer " + jwtAdmin));
     }
 
     private ClienteRequest crearClienteRequestBase() {

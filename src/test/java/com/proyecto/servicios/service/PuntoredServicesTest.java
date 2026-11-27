@@ -389,9 +389,9 @@ class PuntoredServicesTest {
 
         PuntoredCatalogoService catSvc = mock(PuntoredCatalogoService.class);
         when(catSvc.consultarCatalogo(any())).thenReturn(new CatalogoServiciosResponse());
-        CatalogoController catCtrl = new CatalogoController(catSvc);
-        assertThat(catCtrl.obtenerCatalogoCompleto().getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(catCtrl.buscarCatalogo(null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        CatalogoController catCtrl = new CatalogoController(catSvc, guard);
+        assertThat(catCtrl.obtenerCatalogoCompleto("Bearer ok").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(catCtrl.buscarCatalogo("Bearer ok", null).getStatusCode()).isEqualTo(HttpStatus.OK);
 
         PuntoredPagoService paySvc = mock(PuntoredPagoService.class);
         when(paySvc.validarReferencia(any(), any())).thenReturn(new ValidacionReferenciaResponse());
@@ -747,6 +747,24 @@ class PuntoredServicesTest {
         assertThat(pagoRealRes.getMensajeProveedor()).contains("Origen Valido");
         assertThat(pagoRealRes.getMensajeProveedor()).doesNotContain("<RESPONSE>");
         assertThat(pagoRealRes.getSaldoNuevo()).isEqualByComparingTo(saldoAntesRechazo);
+
+        // 6. En GestoPago MX bloquea letras en referencia de servicio y nunca filtra validIPS en codigo 55
+        ValidarReferenciaRequest recaudoLetras = new ValidarReferenciaRequest();
+        recaudoLetras.setTipoOperacion("RECAUDO");
+        recaudoLetras.setIdConvenio("166");
+        recaudoLetras.setCodigoProducto("597");
+        recaudoLetras.setReferencia1("ABC1234567");
+        ValidacionReferenciaResponse refLetrasRes = pagoMx.validarReferencia(recaudoLetras, owner);
+        assertThat(refLetrasRes.getReferenciaValida()).isFalse();
+        assertThat(refLetrasRes.getMensajeConvenio()).contains("digitos numericos");
+
+        String xmlCodigo55Filtrado = "<RESPONSE><MENSAJE><CODIGO>55</CODIGO>"
+                + "<TEXTO>{validationCompleted=false, IP=74.220.48.143, isValid=false, validIPS=(83): [10.0.0.1], message=Origen Valido}</TEXTO>"
+                + "</MENSAJE></RESPONSE>";
+        when(gpClient.verifyReference(eq("Bearer gp-jwt-ok"), anyString())).thenReturn(xmlCodigo55Filtrado);
+        ValidacionReferenciaResponse cod55Res = pagoMx.validarReferencia(valCfeReal, owner);
+        assertThat(cod55Res.getReferenciaValida()).isFalse();
+        assertThat(cod55Res.getMensajeConvenio()).doesNotContain("validIPS").doesNotContain("10.0.0.1");
     }
 
     private PuntoredHttpResult okResult(String json) throws Exception {
