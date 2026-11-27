@@ -51,9 +51,20 @@ public class SecurityHardeningConfig {
                 response.setHeader("X-Content-Type-Options", "nosniff");
                 response.setHeader("X-Frame-Options", "DENY");
                 response.setHeader("Referrer-Policy", "no-referrer");
-                response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
                 response.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=()");
-                response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+                String uri = request.getRequestURI();
+                boolean esSwaggerDocs = uri != null
+                        && (uri.startsWith("/swagger-ui") || uri.startsWith("/v3/api-docs"));
+                if (esSwaggerDocs) {
+                    response.setHeader(
+                            "Content-Security-Policy",
+                            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                    + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                                    + "font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");
+                } else {
+                    response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+                    response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+                }
                 filterChain.doFilter(request, response);
             }
         };

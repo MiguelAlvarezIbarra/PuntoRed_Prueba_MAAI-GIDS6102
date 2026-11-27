@@ -7,6 +7,7 @@ import com.proyecto.servicios.config.AdminGuard;
 import com.proyecto.servicios.config.ConfigDB;
 import com.proyecto.servicios.config.OpenApi;
 import com.proyecto.servicios.config.RedisConfig;
+import com.proyecto.servicios.config.SecurityHardeningConfig;
 import com.proyecto.servicios.config.SeguridadGuard;
 import com.proyecto.servicios.config.SeguridadGuard.InfoToken;
 import com.proyecto.servicios.config.WebConfig;
@@ -674,7 +675,7 @@ class CoreServicesAndExceptionHandlerTest {
     }
 
     @Test
-    void seguridadEndurecimiento_bloqueaEspaciosMultiplesSqliXssYTokenRevocado() {
+    void seguridadEndurecimiento_bloqueaEspaciosMultiplesSqliXssYTokenRevocado() throws Exception {
         // 1. InputSanitizer contra null bytes, HTML y URLs javascript:
         assertThat(com.proyecto.servicios.util.InputSanitizer.limpiarControl("hola\u0000mundo")).isEqualTo("holamundo");
         assertThat(com.proyecto.servicios.util.InputSanitizer.colapsarEspacios("  Miguel     Ibarra  ")).isEqualTo("Miguel Ibarra");
@@ -738,6 +739,20 @@ class CoreServicesAndExceptionHandlerTest {
         when(usuarioRepository.findByCliente_Id(1)).thenReturn(Optional.of(admInactivo));
         AdminGuard adminGuardBd = new AdminGuard(jwtUtil, usuarioRepository);
         assertThrows(ValidacionException.class, () -> adminGuardBd.exigirAdmin("Bearer " + jwtAdmin));
+
+        // 4. Filtro CSP mantiene default-src 'none' en endpoints REST y habilita scripts propios en Swagger UI
+        SecurityHardeningConfig secConfig = new SecurityHardeningConfig();
+        var secFilter = secConfig.securityHeadersFilter();
+
+        var reqApi = new org.springframework.mock.web.MockHttpServletRequest("POST", "/pagos/puntored");
+        var resApi = new org.springframework.mock.web.MockHttpServletResponse();
+        secFilter.doFilter(reqApi, resApi, new org.springframework.mock.web.MockFilterChain());
+        assertThat(resApi.getHeader("Content-Security-Policy")).contains("default-src 'none'");
+
+        var reqSwagger = new org.springframework.mock.web.MockHttpServletRequest("GET", "/swagger-ui/index.html");
+        var resSwagger = new org.springframework.mock.web.MockHttpServletResponse();
+        secFilter.doFilter(reqSwagger, resSwagger, new org.springframework.mock.web.MockFilterChain());
+        assertThat(resSwagger.getHeader("Content-Security-Policy")).contains("script-src 'self' 'unsafe-inline'");
     }
 
     private ClienteRequest crearClienteRequestBase() {
