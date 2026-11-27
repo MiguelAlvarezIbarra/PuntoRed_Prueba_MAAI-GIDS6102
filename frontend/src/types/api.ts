@@ -252,6 +252,7 @@ export interface CatalogoBusquedaRequest {
   idSubcategoriaPin?: string;
   texto?: string;
   forzarRecarga?: boolean;
+  usarRespaldoSimulado?: boolean;
 }
 
 export interface CatalogoCategoriaItem {
@@ -291,6 +292,11 @@ export interface CatalogoServicioItem {
 
 export interface CatalogoServiciosResponse extends GenericResponse {
   fuenteDatos: string;
+  respaldoSimuladoActivo?: boolean | null;
+  falloProveedorOficial?: boolean | null;
+  codigoRespuestaProveedor?: string | null;
+  mensajeProveedor?: string | null;
+  respuestaRealProveedor?: string | null;
   saldoComercio?: string | null;
   categorias: CatalogoCategoriaItem[];
   servicios: CatalogoServicioItem[];
@@ -307,6 +313,7 @@ export interface ValidarReferenciaRequest {
   codigoIac?: string | null;
   tipoCuenta?: string | null;
   tipoReferencia?: number | null;
+  usarRespaldoSimulado?: boolean;
 }
 
 export interface OpcionMontoConvenio {
@@ -334,6 +341,7 @@ export interface ValidacionReferenciaResponse extends GenericResponse {
   montoMaximo?: number | null;
   montoEditable?: boolean | null;
   trace?: string | null;
+  respuestaRealProveedor?: string | null;
   opciones?: OpcionMontoConvenio[] | null;
   camposAdicionalesAval?: Record<string, string | null> | null;
 }
@@ -378,6 +386,7 @@ export interface PagoPuntoredRequest {
   metodo2fa?: 'PIN_CORREO' | 'BIOMETRIA_MOVIL';
   biometriaVerificada?: boolean;
   simularPago?: boolean;
+  usarRespaldoSimulado?: boolean;
   pin2fa?: string;
 }
 
@@ -393,6 +402,7 @@ export interface PagoPuntoredResponse extends GenericResponse {
   pinContenido?: string | null;
   codigoRespuestaProveedor?: string | null;
   mensajeProveedor?: string | null;
+  respuestaRealProveedor?: string | null;
   numeroCuenta: string;
   nombreServicio: string;
   nombreProducto?: string | null;

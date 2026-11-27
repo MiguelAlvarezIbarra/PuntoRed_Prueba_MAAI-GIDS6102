@@ -18,6 +18,7 @@ import type { AuthSession, LoginRequest } from '../types/api';
 
 const STORAGE_SESSION_KEY = 'puntored_auth_session';
 const STORAGE_THEME_KEY = 'puntored_theme_mode';
+const STORAGE_FALLBACK_KEY = 'puntored_respaldo_simulado';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -26,11 +27,14 @@ interface AuthContextValue {
   isAdmin: boolean;
   theme: ThemeMode;
   apiBaseUrl: string;
+  usarRespaldoSimulado: boolean;
   deviceAuthStatus: DeviceAuthStatus;
   refreshDeviceAuthStatus: () => Promise<DeviceAuthStatus>;
   setDevice2faEnabled: (enabled: boolean) => Promise<void>;
   unlinkDevice2fa: () => Promise<void>;
   toggleTheme: () => void;
+  setUsarRespaldoSimulado: (enabled: boolean) => void;
+  toggleUsarRespaldoSimulado: () => void;
   updateApiBaseUrl: (url: string) => void;
   login: (credentials: LoginRequest, options?: { requireDevice2fa?: boolean }) => Promise<AuthSession>;
   logout: () => Promise<void>;
@@ -70,10 +74,21 @@ function readInitialTheme(): ThemeMode {
   return stored === 'dark' ? 'dark' : 'light';
 }
 
+function readInitialFallback(): boolean {
+  const stored = localStorage.getItem(STORAGE_FALLBACK_KEY);
+  if (stored === 'false') {
+    return false;
+  }
+  return true;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
   const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
   const [apiBaseUrl, setApiBaseUrlState] = useState<string>(() => getApiBaseUrl());
+  const [usarRespaldoSimulado, setUsarRespaldoSimuladoState] = useState<boolean>(() =>
+    readInitialFallback(),
+  );
   const [deviceAuthStatus, setDeviceAuthStatus] = useState<DeviceAuthStatus>(INITIAL_DEVICE_STATUS);
 
   const refreshDeviceAuthStatus = useCallback(async () => {
@@ -93,6 +108,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  const setUsarRespaldoSimulado = useCallback((enabled: boolean) => {
+    localStorage.setItem(STORAGE_FALLBACK_KEY, String(enabled));
+    setUsarRespaldoSimuladoState(enabled);
+  }, []);
+
+  const toggleUsarRespaldoSimulado = useCallback(() => {
+    setUsarRespaldoSimuladoState((prev) => {
+      const next = !prev;
+      localStorage.setItem(STORAGE_FALLBACK_KEY, String(next));
+      return next;
+    });
   }, []);
 
   const updateApiBaseUrl = useCallback((url: string) => {
@@ -213,11 +241,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin: session?.rol === ROLES.ADMIN,
         theme,
         apiBaseUrl,
+        usarRespaldoSimulado,
         deviceAuthStatus,
         refreshDeviceAuthStatus,
         setDevice2faEnabled,
         unlinkDevice2fa,
         toggleTheme,
+        setUsarRespaldoSimulado,
+        toggleUsarRespaldoSimulado,
         updateApiBaseUrl,
         login,
         logout,

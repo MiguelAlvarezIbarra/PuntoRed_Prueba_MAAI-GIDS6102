@@ -27,6 +27,7 @@ public class ValidacionReferenciaResponse {
     private BigDecimal montoMaximo;
     private Boolean montoEditable;
     private String trace;
+    private String respuestaRealProveedor;
     private List<OpcionMontoConvenio> opciones;
     private Map<String, Object> camposAdicionalesAval;
 }

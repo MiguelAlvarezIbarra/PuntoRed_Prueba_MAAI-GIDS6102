@@ -35,4 +35,6 @@ public class ValidarReferenciaRequest {
     private String tipoCuenta;
 
     private Integer tipoReferencia;
+
+    private Boolean usarRespaldoSimulado;
 }

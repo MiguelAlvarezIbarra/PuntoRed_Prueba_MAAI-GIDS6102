@@ -25,7 +25,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   prefillServicio,
   onNavigate,
 }) => {
-  const { session, deviceAuthStatus } = useAuth();
+  const { session, deviceAuthStatus, usarRespaldoSimulado, setUsarRespaldoSimulado } = useAuth();
   const [cuentas, setCuentas] = useState<CuentaData[]>([]);
   const [servicios, setServicios] = useState<CatalogoServicioItem[]>([]);
   const [servicioBusqueda, setServicioBusqueda] = useState('');
@@ -88,7 +88,9 @@ export const PagosPage: React.FC<PagosPageProps> = ({
     try {
       const [ctaRes, catRes] = await Promise.all([
         api.obtenerMisCuentas().catch(() => ({ cuentas: [], codigo: 0, mensaje: '' })),
-        api.buscarCatalogoPuntored({}).catch(() => ({ servicios: [], categorias: [], fuenteDatos: '', codigo: 0, mensaje: '' })),
+        api
+          .buscarCatalogoPuntored({ usarRespaldoSimulado: true })
+          .catch(() => ({ servicios: [], categorias: [], fuenteDatos: '', codigo: 0, mensaje: '' })),
       ]);
       const ctaList = ctaRes.cuentas || [];
       setCuentas(ctaList);
@@ -185,6 +187,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
         referencia2: referencia2.trim() || undefined,
         montoReferencia: esProductoPrecioFijo ? servicio.precioSugerido : undefined,
         codigoIac: codigoIac.trim() || undefined,
+        usarRespaldoSimulado,
       });
       setValidacion(res);
       if (res.referenciaValida) {
@@ -345,7 +348,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
         confirmacionExplicita: true,
         metodo2fa: useDevice2fa ? 'BIOMETRIA_MOVIL' : 'PIN_CORREO',
         biometriaVerificada: useDevice2fa ? true : undefined,
-        simularPago: simularPago ? true : undefined,
+        simularPago: usarRespaldoSimulado && simularPago ? true : undefined,
+        usarRespaldoSimulado,
         pin2fa: useDevice2fa ? undefined : pin2fa.trim(),
       });
 
@@ -436,6 +440,54 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   return (
     <div className="d-flex flex-column gap-4">
       <AlertBanner alert={alert} onDismiss={() => setAlert(null)} />
+
+      {/* Switch Principal: Con Respaldo (Fallback) vs Solo API Real */}
+      <div
+        className={`pr-card p-3 border-2 d-flex flex-wrap justify-content-between align-items-center gap-3 ${
+          usarRespaldoSimulado ? 'border-primary' : 'border-warning'
+        }`}
+      >
+        <div>
+          <div className="fw-bold d-flex align-items-center gap-2">
+            <i
+              className={`bi ${
+                usarRespaldoSimulado ? 'bi-shield-check text-primary' : 'bi-cloud-arrow-up text-warning'
+              }`}
+            />
+            <span>
+              {usarRespaldoSimulado
+                ? 'Modo GestoPago: Oficial + Respaldo Simulado Automático (Fallback)'
+                : 'Modo Normal: Solo API Real de GestoPago (Sin Fallback Simulado)'}
+            </span>
+          </div>
+          <div className="small text-body-secondary">
+            {usarRespaldoSimulado
+              ? 'Intenta contra GestoPago oficial; si la IP está bloqueada (Código 05) o falla, completa la operación en modo simulado.'
+              : 'Envía directo a gestopago.portalventas.net y muestra la respuesta real tal cual responda el servidor (por ejemplo Código 05: Origen Valido).'}
+          </div>
+        </div>
+        <div className="form-check form-switch m-0 px-3 py-2 rounded-3 border bg-body-tertiary">
+          <input
+            id="chkPagosRespaldoSwitch"
+            type="checkbox"
+            role="switch"
+            className="form-check-input"
+            checked={usarRespaldoSimulado}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setUsarRespaldoSimulado(next);
+              if (!next) {
+                setSimularPago(false);
+              }
+              resetValidacion();
+              setAlert(null);
+            }}
+          />
+          <label className="form-check-label small fw-semibold" htmlFor="chkPagosRespaldoSwitch">
+            {usarRespaldoSimulado ? 'Con Respaldo IP' : 'Solo API Real'}
+          </label>
+        </div>
+      </div>
 
       <div className="row g-4">
         {/* Columna Izquierda: Flujo guiado de 3 pasos */}
@@ -660,6 +712,14 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                     Trace conciliación: <code>{validacion.trace}</code>
                   </div>
                 )}
+                {validacion.respuestaRealProveedor && (
+                  <div className="mt-2 p-2 rounded bg-dark text-light small font-monospace overflow-auto">
+                    <div className="text-info fw-semibold mb-1">Respuesta real GestoPago:</div>
+                    <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
+                      {validacion.respuestaRealProveedor}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
           </form>
@@ -709,25 +769,29 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   <div className="btn-group w-100" role="group">
                     <button
                       type="button"
-                      className={`btn btn-sm ${!simularPago ? 'btn-primary' : 'btn-outline-primary'}`}
+                      className={`btn btn-sm ${!simularPago || !usarRespaldoSimulado ? 'btn-primary' : 'btn-outline-primary'}`}
                       onClick={() => setSimularPago(false)}
                     >
                       <i className="bi bi-cloud-check me-1" />
-                      Real (GestoPago)
+                      {usarRespaldoSimulado ? 'Real (c/ Respaldo)' : 'Solo API Real'}
                     </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${simularPago ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setSimularPago(true)}
-                    >
-                      <i className="bi bi-flask me-1" />
-                      Simulación
-                    </button>
+                    {usarRespaldoSimulado && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${simularPago ? 'btn-primary' : 'btn-outline-primary'}`}
+                        onClick={() => setSimularPago(true)}
+                      >
+                        <i className="bi bi-flask me-1" />
+                        Simulación
+                      </button>
+                    )}
                   </div>
                   <div className="form-text">
-                    {simularPago
-                      ? 'Valida referencia, saldo y 2FA, y genera un comprobante simulado sin cobro real.'
-                      : 'Intenta GestoPago oficial; si la IP está bloqueada o no responde, usa respaldo simulado automáticamente.'}
+                    {!usarRespaldoSimulado
+                      ? 'Switch en Solo API Real: consultará sendTx.do directo en GestoPago y mostrará su respuesta real sin simular.'
+                      : simularPago
+                        ? 'Valida referencia, saldo y 2FA, y genera un comprobante simulado sin cobro real.'
+                        : 'Intenta GestoPago oficial; si la IP está bloqueada o no responde, usa respaldo simulado automáticamente.'}
                   </div>
                 </div>
 
@@ -940,6 +1004,15 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 <div className="small text-body-secondary">{resultadoPago.mensaje}</div>
               </div>
 
+              {resultadoPago.respuestaRealProveedor && (
+                <div className="p-2 rounded bg-dark text-light small font-monospace overflow-auto mb-3">
+                  <div className="text-info fw-semibold mb-1">Respuesta real recibida de GestoPago:</div>
+                  <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
+                    {resultadoPago.respuestaRealProveedor}
+                  </pre>
+                </div>
+              )}
+
               <div className="small d-flex flex-column gap-2 mb-3">
                 <div className="d-flex justify-content-between">
                   <span className="text-body-secondary">Folio Proveedor:</span>
@@ -1096,8 +1169,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   <div className="d-flex justify-content-between mt-1">
                     <span className="text-body-secondary">Modalidad / 2FA:</span>
                     <strong>
-                      {simularPago ? 'Simulación' : 'Real (PuntoRed)'} ·{' '}
-                      {useDevice2fa ? 'Equipo (Windows Hello)' : 'PIN Correo'}
+                      {!usarRespaldoSimulado
+                        ? 'Solo API Real (GestoPago)'
+                        : simularPago
+                          ? 'Simulación'
+                          : 'Real (c/ Respaldo)'}{' '}
+                      · {useDevice2fa ? 'Equipo (Windows Hello)' : 'PIN Correo'}
                     </strong>
                   </div>
                 </div>

@@ -41,8 +41,10 @@ public class ProductoService {
     private final ProductoCacheService productoCacheService;
     private final Object syncLock = new Object();
 
-    private volatile String saldoComercioCache;
-    private volatile long saldoComercioCacheExpiraMs = 0L;
+    private volatile String saldoComercioOficialCache;
+    private volatile long saldoComercioOficialExpiraMs = 0L;
+    private volatile ResultadoCatalogoMx ultimoResultadoSoloReal;
+    private volatile long ultimoResultadoSoloRealExpiraMs = 0L;
 
     @Value("${app.cache.productos.db-ttl-seconds:86400}")
     private long dbCacheTtlSeconds = 86400L;
@@ -139,35 +141,156 @@ public class ProductoService {
         }
     }
 
+    public boolean isRespaldoSimuladoActivo() {
+        return respaldoSimuladoActivo;
+    }
+
     public List<Producto> obtenerOCargarCatalogoMx(boolean forzarRecarga) {
+        return obtenerCatalogoMxDetalle(forzarRecarga, true).productos();
+    }
+
+    public ResultadoCatalogoMx obtenerCatalogoMxDetalle(boolean forzarRecarga, boolean permitirRespaldo) {
         if (!forzarRecarga) {
-            List<Producto> existentes = obtenerTodosLosProductos();
-            if (!existentes.isEmpty()) {
-                return existentes;
+            ResultadoCatalogoMx cached = resolverCatalogoEnCacheOBd(permitirRespaldo);
+            if (cached != null) {
+                return cached;
             }
         }
+
         synchronized (syncLock) {
             if (!forzarRecarga) {
-                List<Producto> existentes = obtenerTodosLosProductos();
-                if (!existentes.isEmpty()) {
-                    return existentes;
+                ResultadoCatalogoMx cached = resolverCatalogoEnCacheOBd(permitirRespaldo);
+                if (cached != null) {
+                    return cached;
                 }
             }
-            sincronizarProductos();
-            return obtenerTodosLosProductos();
+
+            String xmlResponse = null;
+            MetaRespuestaXml meta = new MetaRespuestaXml("ERR", "Sin respuesta del proveedor");
+            List<ProductoGestoPagoDTO> productosGestoPago = new ArrayList<>();
+
+            try {
+                xmlResponse = obtenerListaProductosXml();
+                meta = extraerMetaXml(xmlResponse);
+                productosGestoPago = parsearProductos(xmlResponse);
+            } catch (RuntimeException ex) {
+                String detalle = ex.getMessage() != null && !ex.getMessage().isBlank()
+                        ? ex.getMessage()
+                        : "Error al consultar GestoPago oficial";
+                meta = new MetaRespuestaXml("ERR_API", detalle);
+                log.warn("GestoPago oficial getProductList.do fallo ({}); permitirRespaldo={}", detalle, permitirRespaldo);
+            }
+
+            if (!productosGestoPago.isEmpty()) {
+                guardarProductos(productosGestoPago, FUENTE_GESTOPAGO_OFICIAL);
+                productoCacheService.invalidar();
+                List<Producto> oficiales = obtenerTodosLosProductos().stream()
+                        .filter(p -> FUENTE_GESTOPAGO_OFICIAL.equalsIgnoreCase(p.getCodigoProveedor()))
+                        .toList();
+                ResultadoCatalogoMx ok = new ResultadoCatalogoMx(
+                        oficiales.isEmpty() ? obtenerTodosLosProductos() : oficiales,
+                        FUENTE_GESTOPAGO_OFICIAL,
+                        false,
+                        false,
+                        meta.codigo(),
+                        meta.texto(),
+                        xmlResponse
+                );
+                ultimoResultadoSoloReal = ok;
+                ultimoResultadoSoloRealExpiraMs = System.currentTimeMillis() + 60_000L;
+                return ok;
+            }
+
+            if (!permitirRespaldo) {
+                String codigoReal = "01".equals(meta.codigo()) ? "SIN_PRODUCTOS" : meta.codigo();
+                ResultadoCatalogoMx resReal = new ResultadoCatalogoMx(
+                        List.of(),
+                        FUENTE_GESTOPAGO_OFICIAL,
+                        false,
+                        true,
+                        codigoReal,
+                        meta.texto(),
+                        xmlResponse
+                );
+                ultimoResultadoSoloReal = resReal;
+                ultimoResultadoSoloRealExpiraMs = System.currentTimeMillis() + 60_000L;
+                return resReal;
+            }
+
+            log.warn("GestoPago oficial fallo o rechazo origen (codigo={}, texto={}); activando catalogo respaldo simulado MX.",
+                    meta.codigo(), meta.texto());
+            List<ProductoGestoPagoDTO> fallback = GestoPagoMxCatalogoFallback.construirCatalogoMexico();
+            int totalFallback = guardarProductos(fallback, FUENTE_GESTOPAGO_SIMULADO);
+            if (totalFallback > 0) {
+                productoCacheService.invalidar();
+            }
+            return new ResultadoCatalogoMx(
+                    obtenerTodosLosProductos(),
+                    FUENTE_GESTOPAGO_SIMULADO,
+                    true,
+                    true,
+                    meta.codigo(),
+                    meta.texto(),
+                    xmlResponse
+            );
         }
+    }
+
+    private ResultadoCatalogoMx resolverCatalogoEnCacheOBd(boolean permitirRespaldo) {
+        List<Producto> existentes = obtenerTodosLosProductos();
+        if (permitirRespaldo) {
+            if (existentes.isEmpty()) {
+                return null;
+            }
+            boolean tieneOficial = existentes.stream()
+                    .anyMatch(p -> FUENTE_GESTOPAGO_OFICIAL.equalsIgnoreCase(p.getCodigoProveedor()));
+            return new ResultadoCatalogoMx(
+                    existentes,
+                    tieneOficial ? FUENTE_GESTOPAGO_OFICIAL : FUENTE_GESTOPAGO_SIMULADO,
+                    !tieneOficial,
+                    false,
+                    tieneOficial ? "01" : "SIM",
+                    tieneOficial
+                            ? "Catálogo oficial GestoPago México cargado desde base de datos"
+                            : "Catálogo GestoPago México en respaldo simulado (persistido en BD)",
+                    null
+            );
+        }
+        List<Producto> soloOficialesBd = existentes.stream()
+                .filter(p -> FUENTE_GESTOPAGO_OFICIAL.equalsIgnoreCase(p.getCodigoProveedor()))
+                .toList();
+        if (!soloOficialesBd.isEmpty()) {
+            return new ResultadoCatalogoMx(
+                    soloOficialesBd,
+                    FUENTE_GESTOPAGO_OFICIAL,
+                    false,
+                    false,
+                    "01",
+                    "Catálogo oficial GestoPago México cargado desde base de datos",
+                    null
+            );
+        }
+        long nowMs = System.currentTimeMillis();
+        if (ultimoResultadoSoloReal != null && nowMs < ultimoResultadoSoloRealExpiraMs) {
+            return ultimoResultadoSoloReal;
+        }
+        return null;
     }
 
     public String consultarSaldoComercioMx() {
-        return consultarSaldoComercioMx(false);
+        return consultarSaldoComercioMx(false, respaldoSimuladoActivo);
     }
 
     public String consultarSaldoComercioMx(boolean forzarConsulta) {
+        return consultarSaldoComercioMx(forzarConsulta, respaldoSimuladoActivo);
+    }
+
+    public String consultarSaldoComercioMx(boolean forzarConsulta, boolean permitirRespaldo) {
         long ahoraMs = System.currentTimeMillis();
-        if (!forzarConsulta && saldoComercioCache != null && ahoraMs < saldoComercioCacheExpiraMs) {
-            return saldoComercioCache;
+        if (!forzarConsulta && saldoComercioOficialCache != null && ahoraMs < saldoComercioOficialExpiraMs) {
+            return saldoComercioOficialCache;
         }
-        String resultado = null;
+        String resultadoOficial = null;
         try {
             Optional<GestoPagoToken> tokOpt = gestoPagoTokenService.obtenerTokenActual();
             if (tokOpt.isPresent() && tokOpt.get().getToken() != null && !tokOpt.get().getToken().isBlank()) {
@@ -181,7 +304,7 @@ public class ProductoService {
                         if ("10".equals(cod) || "01".equals(cod) || "1".equals(cod)) {
                             Object saldo = resp.opt("SALDO");
                             if (saldo != null && !String.valueOf(saldo).isBlank()) {
-                                resultado = String.valueOf(saldo);
+                                resultadoOficial = String.valueOf(saldo);
                             }
                         }
                     }
@@ -190,14 +313,48 @@ public class ProductoService {
         } catch (Exception ex) {
             log.debug("No se pudo consultar saldo oficial GestoPago (getBalance.do): {}", ex.getMessage());
         }
-        if (resultado == null && respaldoSimuladoActivo) {
-            resultado = "150000.00";
+        if (resultadoOficial != null) {
+            saldoComercioOficialCache = resultadoOficial;
+            saldoComercioOficialExpiraMs = ahoraMs + 900_000L;
+            return resultadoOficial;
         }
-        if (resultado != null) {
-            saldoComercioCache = resultado;
-            saldoComercioCacheExpiraMs = ahoraMs + 900_000L; // 15 min para no repetir llamadas externas
+        return permitirRespaldo ? "150000.00" : null;
+    }
+
+    private MetaRespuestaXml extraerMetaXml(String xml) {
+        if (xml == null || xml.isBlank()) {
+            return new MetaRespuestaXml("ERR_VACIO", "Respuesta vacía de GestoPago");
         }
-        return resultado;
+        try {
+            JSONObject json = XML.toJSONObject(xml);
+            JSONObject resp = json.optJSONObject("RESPONSE");
+            if (resp == null) {
+                return new MetaRespuestaXml("ERR_XML", "Respuesta XML sin nodo RESPONSE");
+            }
+            JSONObject msg = resp.optJSONObject("MENSAJE");
+            String cod = msg != null && msg.has("CODIGO") ? String.valueOf(msg.opt("CODIGO")).trim() : "99";
+            if (cod.length() == 1 && Character.isDigit(cod.charAt(0))) {
+                cod = "0" + cod;
+            }
+            String texto = msg != null ? msg.optString("TEXTO", "Sin mensaje del proveedor") : "Sin nodo MENSAJE";
+            return new MetaRespuestaXml(cod, texto);
+        } catch (Exception ex) {
+            return new MetaRespuestaXml("ERR_XML", "No se pudo interpretar la respuesta XML de GestoPago");
+        }
+    }
+
+    private record MetaRespuestaXml(String codigo, String texto) {
+    }
+
+    public record ResultadoCatalogoMx(
+            List<Producto> productos,
+            String fuenteDatos,
+            boolean respaldoAplicado,
+            boolean falloOficial,
+            String codigoProveedor,
+            String mensajeProveedor,
+            String respuestaRealXml
+    ) {
     }
 
     private boolean tieneCatalogoVigenteEnBd() {

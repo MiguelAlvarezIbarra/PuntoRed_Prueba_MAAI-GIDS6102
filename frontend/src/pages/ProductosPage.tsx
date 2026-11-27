@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertBanner, type AlertBannerState } from '../components/AlertBanner';
 import { ServiceLogo } from '../components/ServiceLogo';
+import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
 import type { CatalogoCategoriaItem, CatalogoServicioItem } from '../types/api';
 import { formatCurrency } from '../utils/formatters';
@@ -18,10 +19,15 @@ const MODULOS = [
 ] as const;
 
 export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioParaPago }) => {
+  const { usarRespaldoSimulado, setUsarRespaldoSimulado } = useAuth();
   const [servicios, setServicios] = useState<CatalogoServicioItem[]>([]);
   const [categorias, setCategorias] = useState<CatalogoCategoriaItem[]>([]);
   const [fuenteDatos, setFuenteDatos] = useState<string>('GESTOPAGO_MX');
   const [saldoComercio, setSaldoComercio] = useState<string | null>(null);
+  const [falloProveedorOficial, setFalloProveedorOficial] = useState(false);
+  const [codigoProveedor, setCodigoProveedor] = useState<string | null>(null);
+  const [mensajeProveedor, setMensajeProveedor] = useState<string | null>(null);
+  const [respuestaRealProveedor, setRespuestaRealProveedor] = useState<string | null>(null);
 
   const [tipoOperacion, setTipoOperacion] = useState<string>('TODOS');
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState<string>('TODAS');
@@ -30,45 +36,66 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
   const [syncing, setSyncing] = useState(false);
   const [alert, setAlert] = useState<AlertBannerState | null>(null);
 
-  const cargarCatalogo = useCallback(async (forzarRecarga = false) => {
-    if (forzarRecarga) {
-      setSyncing(true);
-    } else {
-      setLoading(true);
-    }
-    setAlert(null);
-    try {
-      const res = await api.buscarCatalogoPuntored({ forzarRecarga });
-      setServicios(res.servicios || []);
-      setCategorias(res.categorias || []);
-      setFuenteDatos(res.fuenteDatos || 'GESTOPAGO_MX');
-      setSaldoComercio(res.saldoComercio || null);
+  const cargarCatalogo = useCallback(
+    async (forzarRecarga = false, respaldoActivo = usarRespaldoSimulado) => {
       if (forzarRecarga) {
-        const esSimulado = (res.fuenteDatos || '').includes('SIMULADO');
-        setAlert({
-          type: esSimulado ? 'warning' : 'success',
-          title: esSimulado
-            ? 'Catálogo sincronizado con respaldo simulado (GestoPago MX)'
-            : 'Catálogo actualizado desde GestoPago México',
-          message: `Se obtuvieron ${res.servicios?.length ?? 0} productos y servicios activos en MXN guardados en base de datos.`,
-        });
+        setSyncing(true);
+      } else {
+        setLoading(true);
       }
-    } catch (err) {
-      setAlert({
-        type: 'danger',
-        title: 'No se pudo cargar el catálogo dinámico de PuntoRed',
-        codigo: err instanceof ApiClientError ? err.codigo : undefined,
-        message: err instanceof Error ? err.message : 'Verifica la conexión con el backend.',
-      });
-    } finally {
-      setLoading(false);
-      setSyncing(false);
-    }
-  }, []);
+      setAlert(null);
+      try {
+        const res = await api.buscarCatalogoPuntored({
+          forzarRecarga,
+          usarRespaldoSimulado: respaldoActivo,
+        });
+        setServicios(res.servicios || []);
+        setCategorias(res.categorias || []);
+        setFuenteDatos(res.fuenteDatos || 'GESTOPAGO_MX');
+        setSaldoComercio(res.saldoComercio || null);
+        setFalloProveedorOficial(Boolean(res.falloProveedorOficial));
+        setCodigoProveedor(res.codigoRespuestaProveedor || null);
+        setMensajeProveedor(res.mensajeProveedor || null);
+        setRespuestaRealProveedor(res.respuestaRealProveedor || null);
+        if (forzarRecarga || (!respaldoActivo && res.falloProveedorOficial)) {
+          const esSimulado = (res.fuenteDatos || '').includes('SIMULADO');
+          if (!respaldoActivo && res.falloProveedorOficial) {
+            setAlert({
+              type: 'danger',
+              title: `Respuesta real GestoPago (Código ${res.codigoRespuestaProveedor || 'ERR'})`,
+              message:
+                res.mensajeProveedor ||
+                res.mensaje ||
+                'El servidor oficial de GestoPago rechazó la solicitud.',
+            });
+          } else {
+            setAlert({
+              type: esSimulado ? 'warning' : 'success',
+              title: esSimulado
+                ? 'Catálogo sincronizado con respaldo simulado (GestoPago MX)'
+                : 'Catálogo actualizado desde GestoPago México',
+              message: `Se obtuvieron ${res.servicios?.length ?? 0} productos y servicios activos en MXN.`,
+            });
+          }
+        }
+      } catch (err) {
+        setAlert({
+          type: 'danger',
+          title: 'No se pudo cargar el catálogo dinámico de PuntoRed',
+          codigo: err instanceof ApiClientError ? err.codigo : undefined,
+          message: err instanceof Error ? err.message : 'Verifica la conexión con el backend.',
+        });
+      } finally {
+        setLoading(false);
+        setSyncing(false);
+      }
+    },
+    [usarRespaldoSimulado],
+  );
 
   useEffect(() => {
-    void cargarCatalogo(false);
-  }, [cargarCatalogo]);
+    void cargarCatalogo(false, usarRespaldoSimulado);
+  }, [cargarCatalogo, usarRespaldoSimulado]);
 
   const categoriasDisponibles = useMemo(() => {
     const set = new Set<string>();
@@ -170,24 +197,40 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
               ) : null}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={syncing || loading}
-            onClick={() => void cargarCatalogo(true)}
-          >
-            {syncing ? (
-              <>
-                <span className="spinner-border spinner-border-sm me-2" />
-                Actualizando desde PuntoRed...
-              </>
-            ) : (
-              <>
-                <i className="bi bi-arrow-repeat me-2" />
-                Actualizar Catálogo en Vivo
-              </>
-            )}
-          </button>
+          <div className="d-flex align-items-center gap-3 flex-wrap">
+            <div className="form-check form-switch m-0 px-3 py-2 rounded-3 border bg-body-tertiary">
+              <input
+                id="chkCatalogoRespaldoSwitch"
+                type="checkbox"
+                role="switch"
+                className="form-check-input"
+                checked={usarRespaldoSimulado}
+                disabled={syncing || loading}
+                onChange={(e) => setUsarRespaldoSimulado(e.target.checked)}
+              />
+              <label className="form-check-label small fw-semibold" htmlFor="chkCatalogoRespaldoSwitch">
+                {usarRespaldoSimulado ? 'Respaldo IP activo (Fallback)' : 'Modo Normal (Solo API Real)'}
+              </label>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={syncing || loading}
+              onClick={() => void cargarCatalogo(true, usarRespaldoSimulado)}
+            >
+              {syncing ? (
+                <>
+                  <span className="spinner-border spinner-border-sm me-2" />
+                  Consultando GestoPago...
+                </>
+              ) : (
+                <>
+                  <i className="bi bi-arrow-repeat me-2" />
+                  {usarRespaldoSimulado ? 'Actualizar Catálogo' : 'Consultar API Real'}
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Pestañas de módulos PuntoRed */}
@@ -278,13 +321,45 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
         )}
       </div>
 
-      {/* Grid de productos y servicios */}
+      {/* Grid de productos y servicios o respuesta cruda oficial */}
       {loading ? (
         <div className="pr-card p-5 text-center">
           <div className="spinner-border text-primary mb-2" />
           <div className="text-body-secondary">
-            Consultando proveedores, convenios y logotipos reales en PuntoRed...
+            Consultando proveedores, convenios y logotipos reales en GestoPago...
           </div>
+        </div>
+      ) : !usarRespaldoSimulado && falloProveedorOficial ? (
+        <div className="pr-card p-4 border-danger border-2">
+          <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+              <span className="badge text-bg-danger mb-2">RESPUESTA REAL DE GESTOPAGO (SIN FALLBACK)</span>
+              <h5 className="fw-bold mb-1">
+                Código {codigoProveedor || 'ERR'}: {mensajeProveedor || 'Sin respuesta oficial'}
+              </h5>
+              <p className="small text-body-secondary mb-0">
+                El servidor oficial respondió directamente desde <code>gestopago.portalventas.net</code> sin
+                sustituir el resultado con simulación. Activa el switch <strong>Respaldo IP</strong> para usar
+                el catálogo y flujo simulado.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setUsarRespaldoSimulado(true)}
+            >
+              <i className="bi bi-toggle-on me-1" />
+              Activar Respaldo Simulado
+            </button>
+          </div>
+          {respuestaRealProveedor && (
+            <div className="p-3 rounded-3 bg-dark text-light small font-monospace overflow-auto">
+              <div className="text-info fw-semibold mb-1">XML / Respuesta recibida del proveedor:</div>
+              <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
+                {respuestaRealProveedor}
+              </pre>
+            </div>
+          )}
         </div>
       ) : serviciosFiltrados.length === 0 ? (
         <div className="pr-card p-5 text-center text-body-secondary">

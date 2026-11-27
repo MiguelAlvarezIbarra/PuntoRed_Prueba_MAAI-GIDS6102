@@ -213,6 +213,7 @@ class ApiService {
 
   Future<CatalogoServiciosResponse> buscarCatalogo({
     bool forzarRecarga = false,
+    bool? usarRespaldoSimulado,
     String? tipoOperacion,
     String? texto,
   }) async {
@@ -221,6 +222,7 @@ class ApiService {
       method: 'POST',
       body: {
         'forzarRecarga': forzarRecarga,
+        'usarRespaldoSimulado': ?usarRespaldoSimulado,
         if (tipoOperacion != null && tipoOperacion.isNotEmpty)
           'tipoOperacion': tipoOperacion,
         if (texto != null && texto.isNotEmpty) 'texto': texto,

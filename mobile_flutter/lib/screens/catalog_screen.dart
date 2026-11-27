@@ -30,6 +30,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
   List<CatalogoServicioItem> _servicios = [];
   String _fuente = 'GESTOPAGO_MX';
   String? _saldoComercio;
+  bool _falloOficial = false;
+  String? _codigoProveedor;
+  String? _mensajeProveedor;
+  String? _respuestaRealProveedor;
+  late bool _lastRespaldoSetting;
   String _moduloSeleccionado = 'TODOS';
   String _busqueda = '';
   bool _loading = true;
@@ -38,21 +43,46 @@ class _CatalogScreenState extends State<CatalogScreen> {
   @override
   void initState() {
     super.initState();
+    _lastRespaldoSetting = widget.appState.usarRespaldoSimulado;
+    widget.appState.addListener(_onAppStateChanged);
     _cargar(forzar: false);
   }
 
+  @override
+  void dispose() {
+    widget.appState.removeListener(_onAppStateChanged);
+    super.dispose();
+  }
+
+  void _onAppStateChanged() {
+    if (!mounted) return;
+    final current = widget.appState.usarRespaldoSimulado;
+    if (current != _lastRespaldoSetting) {
+      _lastRespaldoSetting = current;
+      _cargar(forzar: !current);
+    }
+  }
+
   Future<void> _cargar({bool forzar = false}) async {
+    final usarRespaldo = widget.appState.usarRespaldoSimulado;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final res = await widget.appState.api.buscarCatalogo(forzarRecarga: forzar);
+      final res = await widget.appState.api.buscarCatalogo(
+        forzarRecarga: forzar,
+        usarRespaldoSimulado: usarRespaldo,
+      );
       if (!mounted) return;
       setState(() {
         _servicios = res.servicios;
         _fuente = res.fuenteDatos;
         _saldoComercio = res.saldoComercio;
+        _falloOficial = res.falloProveedorOficial;
+        _codigoProveedor = res.codigoRespuestaProveedor;
+        _mensajeProveedor = res.mensajeProveedor;
+        _respuestaRealProveedor = res.respuestaRealProveedor;
       });
     } catch (e) {
       if (!mounted) return;
@@ -165,7 +195,75 @@ class _CatalogScreenState extends State<CatalogScreen> {
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
-              : filtrados.isEmpty
+              : !widget.appState.usarRespaldoSimulado && _falloOficial
+                  ? ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Card(
+                          color: cs.errorContainer.withValues(alpha: 0.45),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(color: cs.error),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'RESPUESTA REAL DE GESTOPAGO (SIN FALLBACK)',
+                                  style: TextStyle(
+                                    color: cs.error,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Código ${_codigoProveedor ?? 'ERR'}: ${_mensajeProveedor ?? 'Sin respuesta oficial'}',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Con el switch en Solo API Real, la app muestra directamente lo que responde gestopago.portalventas.net sin sustituirlo con catálogo simulado.',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                if (_respuestaRealProveedor != null &&
+                                    _respuestaRealProveedor!.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0F172A),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: SelectableText(
+                                      _respuestaRealProveedor!,
+                                      style: const TextStyle(
+                                        color: Color(0xFFE2E8F0),
+                                        fontFamily: 'monospace',
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      widget.appState.setUsarRespaldoSimulado(true),
+                                  icon: const Icon(Icons.toggle_on_rounded),
+                                  label: const Text('Activar Respaldo Simulado'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : filtrados.isEmpty
                   ? const Center(
                       child: Text('No se encontraron servicios con este filtro.'),
                     )

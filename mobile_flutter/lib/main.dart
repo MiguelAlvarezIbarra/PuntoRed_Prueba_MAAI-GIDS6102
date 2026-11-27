@@ -182,6 +182,58 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  Widget _buildModeBanner(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final respaldo = widget.appState.usarRespaldoSimulado;
+    return Material(
+      color: respaldo
+          ? cs.primaryContainer.withValues(alpha: 0.35)
+          : cs.tertiaryContainer.withValues(alpha: 0.45),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              respaldo ? Icons.shield_outlined : Icons.cloud_sync_rounded,
+              size: 18,
+              color: respaldo ? cs.primary : cs.tertiary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    respaldo
+                        ? 'Modo: Oficial + Respaldo IP (Fallback)'
+                        : 'Modo Normal: Solo API Real (Sin Fallback)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    respaldo
+                        ? 'Si GestoPago bloquea la IP, simula automáticamente'
+                        : 'Muestra la respuesta exacta de GestoPago sin simular',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            Switch.adaptive(
+              key: const ValueKey('globalRespaldoSwitch'),
+              value: respaldo,
+              onChanged: (v) => widget.appState.setUsarRespaldoSimulado(v),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 760;
@@ -284,10 +336,24 @@ class _MainShellState extends State<MainShell> {
                   ],
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: _buildCurrentTab()),
+                Expanded(
+                  child: Column(
+                    children: [
+                      _buildModeBanner(context),
+                      const Divider(height: 1),
+                      Expanded(child: _buildCurrentTab()),
+                    ],
+                  ),
+                ),
               ],
             )
-          : _buildCurrentTab(),
+          : Column(
+              children: [
+                _buildModeBanner(context),
+                const Divider(height: 1),
+                Expanded(child: _buildCurrentTab()),
+              ],
+            ),
       bottomNavigationBar: isWide
           ? null
           : NavigationBar(

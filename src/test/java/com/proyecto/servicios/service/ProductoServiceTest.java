@@ -275,6 +275,42 @@ class ProductoServiceTest {
     }
 
     @Test
+    void obtenerCatalogoMxDetalle_soloRealExponeCodigo05SinFallback() {
+        String xmlBloqueoIp = "<?xml version='1.0' encoding='UTF-8'?>"
+                + "<RESPONSE><NUM_AUTORIZACION>-1</NUM_AUTORIZACION>"
+                + "<MENSAJE><CODIGO>05</CODIGO><TEXTO>Origen Valido</TEXTO></MENSAJE></RESPONSE>";
+
+        Producto simAtt = new Producto();
+        simAtt.setIdProducto(3002);
+        simAtt.setIdServicio(115);
+        simAtt.setNombreProducto("AT&T $50");
+        simAtt.setNombreServicio("AT&T");
+        simAtt.setCodigoProveedor(ProductoService.FUENTE_GESTOPAGO_SIMULADO);
+
+        when(productoCacheService.obtener()).thenReturn(List.of(simAtt));
+        when(gestoPagoTokenService.obtenerTokenActual()).thenReturn(Optional.of(tokenActivo));
+        when(gestoPagoServiceClient.getProductList("Bearer token-valido")).thenReturn(xmlBloqueoIp);
+        when(gestoPagoServiceClient.getBalance("Bearer token-valido")).thenReturn(xmlBloqueoIp);
+
+        ProductoService.ResultadoCatalogoMx realSolo = productoService.obtenerCatalogoMxDetalle(false, false);
+
+        assertThat(realSolo.falloOficial()).isTrue();
+        assertThat(realSolo.respaldoAplicado()).isFalse();
+        assertThat(realSolo.codigoProveedor()).isEqualTo("05");
+        assertThat(realSolo.mensajeProveedor()).isEqualTo("Origen Valido");
+        assertThat(realSolo.respuestaRealXml()).contains("<CODIGO>05</CODIGO>");
+        assertThat(realSolo.productos()).isEmpty();
+        assertThat(productoService.consultarSaldoComercioMx(true, false)).isNull();
+        verify(productoRepository, never()).saveAll(any());
+
+        // Con el switch en Respaldo Simulado = true, devuelve el catalogo persistido en BD y saldo fallback
+        ProductoService.ResultadoCatalogoMx conRespaldo = productoService.obtenerCatalogoMxDetalle(false, true);
+        assertThat(conRespaldo.productos()).hasSize(1);
+        assertThat(conRespaldo.fuenteDatos()).isEqualTo(ProductoService.FUENTE_GESTOPAGO_SIMULADO);
+        assertThat(productoService.consultarSaldoComercioMx(false, true)).isEqualTo("150000.00");
+    }
+
+    @Test
     void obtenerTodosLosProductos_retornaListaDesdeRepositorioOCache() {
         Producto p = new Producto();
         p.setIdProducto(1);

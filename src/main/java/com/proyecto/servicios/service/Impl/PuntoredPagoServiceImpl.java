@@ -869,8 +869,9 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String ref1,
             String ref2,
             String trace) {
+        boolean permitirRespaldo = resolverRespaldoSimulado(request.getUsarRespaldoSimulado());
         if (OP_RECAUDO.equals(tipoOp) || OP_RECAUDO_V2.equals(tipoOp)) {
-            return validarRecaudoGestoPagoMx(request, infoToken, ref1, ref2, trace);
+            return validarRecaudoGestoPagoMx(request, infoToken, ref1, ref2, trace, permitirRespaldo);
         }
 
         if (!PATRON_CELULAR.matcher(ref1).matches() || PATRON_SOLO_CEROS.matcher(ref1).matches()) {
@@ -902,9 +903,15 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         res.setReferencia1(ref1);
         res.setReferencia2(ref2);
         res.setCodigoRespuestaConvenio("01");
-        res.setMensajeConvenio(editable
-                ? "Linea celular Mexico validada (10 digitos)"
-                : "Linea celular Mexico validada · Precio fijo $" + precioFijo + " MXN");
+        if (permitirRespaldo) {
+            res.setMensajeConvenio(editable
+                    ? "Linea celular Mexico validada (10 digitos)"
+                    : "Linea celular Mexico validada · Precio fijo $" + precioFijo + " MXN");
+        } else {
+            res.setMensajeConvenio(editable
+                    ? "Linea celular validada · Modo Solo API Real (el cobro ira directo a sendTx.do)"
+                    : "Linea celular validada · Precio fijo $" + precioFijo + " MXN · Modo Solo API Real (sendTx.do directo)");
+        }
         res.setMontoSugerido(precioFijo);
         res.setMontoMinimo(min);
         res.setMontoMaximo(max);
@@ -920,7 +927,8 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             InfoToken infoToken,
             String ref1,
             String ref2,
-            String trace) {
+            String trace,
+            boolean permitirRespaldo) {
         if (!PATRON_REFERENCIA_SERVICIO_MX.matcher(ref1).matches() || PATRON_SOLO_CEROS.matcher(ref1).matches()) {
             return construirValidacionFallida(
                     OP_RECAUDO,
@@ -938,6 +946,10 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         int idServicio = parseEnteroSeguro(tieneTexto(request.getIdConvenio())
                 ? request.getIdConvenio() : request.getCodigoProveedor());
 
+        String rawXml = null;
+        GestoPagoXmlResultado ultimoParsed = null;
+        String errorTecnico = null;
+
         // 1. Intentar validacion oficial contra GestoPago verifyReference.do
         if (gestoPagoServiceClient != null && gestoPagoCryptoUtil != null && idProducto > 0 && idServicio > 0) {
             try {
@@ -951,47 +963,65 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     String formBody = "random=" + URLEncoder.encode(System.currentTimeMillis() + "_rand", StandardCharsets.UTF_8)
                             + "&signed=" + URLEncoder.encode(signed, StandardCharsets.UTF_8);
                     String xml = gestoPagoServiceClient.verifyReference("Bearer " + token, formBody);
+                    rawXml = xml;
                     GestoPagoXmlResultado parsed = parsearXmlGestoPago(xml);
+                    ultimoParsed = parsed;
 
                     if ("01".equals(parsed.codigo)) {
                         BigDecimal saldoOficial = parsed.saldo != null && parsed.saldo.compareTo(BigDecimal.ZERO) > 0
                                 ? parsed.saldo : null;
                         boolean editable = saldoOficial == null;
-                        return construirValidacionExitosaRecaudoMx(
+                        ValidacionReferenciaResponse ok = construirValidacionExitosaRecaudoMx(
                                 request, infoToken, ref1, ref2, trace,
                                 "01", tieneTexto(parsed.texto) ? parsed.texto : "Referencia Valida (GestoPago oficial)",
                                 saldoOficial, editable ? new BigDecimal("20.00") : saldoOficial,
                                 editable ? new BigDecimal("10000.00") : saldoOficial, editable
                         );
+                        ok.setRespuestaRealProveedor(xml);
+                        return ok;
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
-                        return construirValidacionFallida(
+                        ValidacionReferenciaResponse fail = construirValidacionFallida(
                                 OP_RECAUDO, request.getIdConvenio(), request.getCodigoProducto(), ref1, ref2,
-                                parsed.codigo, tieneTexto(parsed.texto) ? parsed.texto : "Referencia invalida en GestoPago", trace
+                                parsed.codigo,
+                                tieneTexto(parsed.texto) ? parsed.texto : "Referencia invalida en GestoPago", trace
                         );
+                        fail.setRespuestaRealProveedor(xml);
+                        return fail;
                     }
-                    log.warn("GestoPago oficial verifyReference.do rechazo origen/IP (codigo={}, texto={}); activando respaldo simulado.",
-                            parsed.codigo, parsed.texto);
+                    log.warn("GestoPago oficial verifyReference.do rechazo origen/IP (codigo={}, texto={}); permitirRespaldo={}.",
+                            parsed.codigo, parsed.texto, permitirRespaldo);
+                } else {
+                    errorTecnico = "No se obtuvo token JWT de GestoPago";
                 }
             } catch (Exception ex) {
-                if (!respaldoSimuladoGestoPago) {
-                    throw new ValidacionException(MensajeError.GESTOPAGO_COMUNICACION, ex.getMessage(), ex);
-                }
-                log.warn("Error consultando verifyReference.do oficial ({}); activando respaldo simulado.", ex.getMessage());
+                errorTecnico = tieneTexto(ex.getMessage()) ? ex.getMessage() : "Error de comunicacion con GestoPago";
+                log.warn("Error consultando verifyReference.do oficial ({}); permitirRespaldo={}.",
+                        errorTecnico, permitirRespaldo);
             }
+        } else if (!permitirRespaldo) {
+            errorTecnico = "Cliente oficial GestoPago o identificadores de producto/servicio no disponibles";
         }
 
-        if (!respaldoSimuladoGestoPago) {
-            return construirValidacionFallida(
+        if (!permitirRespaldo) {
+            String realCode = ultimoParsed != null && tieneTexto(ultimoParsed.codigo) ? ultimoParsed.codigo : "ERR_API";
+            String realTexto = ultimoParsed != null && tieneTexto(ultimoParsed.texto)
+                    ? ultimoParsed.texto
+                    : (tieneTexto(errorTecnico) ? errorTecnico : "Sin respuesta de GestoPago oficial");
+            ValidacionReferenciaResponse failReal = construirValidacionFallida(
                     OP_RECAUDO, request.getIdConvenio(), request.getCodigoProducto(), ref1, ref2,
-                    "05", "No se pudo validar referencia en GestoPago oficial (IP bloqueada)", trace
+                    realCode,
+                    "Respuesta real GestoPago [" + realCode + "]: " + realTexto,
+                    trace
             );
+            failReal.setRespuestaRealProveedor(tieneTexto(rawXml) ? rawXml : realTexto);
+            return failReal;
         }
 
         // 2. Respaldo simulado determinista en MXN
         int baseCents = Math.abs(ref1.hashCode() % 650) + 250;
         BigDecimal saldoSimulado = BigDecimal.valueOf(baseCents).setScale(2, RoundingMode.HALF_UP);
-        return construirValidacionExitosaRecaudoMx(
+        ValidacionReferenciaResponse sim = construirValidacionExitosaRecaudoMx(
                 request, infoToken, ref1, ref2, trace,
                 "01",
                 "Referencia valida · Saldo estimado $" + saldoSimulado + " MXN (respaldo simulado por IP bloqueada en GestoPago oficial)",
@@ -1000,6 +1030,8 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                 new BigDecimal("10000.00"),
                 true
         );
+        sim.setRespuestaRealProveedor(rawXml);
+        return sim;
     }
 
     private ValidacionReferenciaResponse construirValidacionExitosaRecaudoMx(
@@ -1037,6 +1069,10 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         return res;
     }
 
+    private boolean resolverRespaldoSimulado(Boolean flagPeticion) {
+        return flagPeticion != null ? flagPeticion : respaldoSimuladoGestoPago;
+    }
+
     private PagoPuntoredResponse procesarPagoGestoPagoMx(
             PagoPuntoredRequest request,
             Cuenta cuenta,
@@ -1049,8 +1085,16 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             }
             return procesarPagoSimuladoGestoPagoMx(
                     request, cuenta, tipoOp, trace,
-                    "Simulación de pago GestoPago México aplicada exitosamente (sin cobro real en proveedor)");
+                    "Simulación de pago GestoPago México aplicada exitosamente (sin cobro real en proveedor)",
+                    null);
         }
+
+        boolean permitirRespaldo = resolverRespaldoSimulado(request.getUsarRespaldoSimulado());
+        String rawXml = null;
+        String signed = null;
+        GestoPagoXmlResultado ultimoParsed = null;
+        String errorComunicacion = null;
+        boolean fueTimeout = false;
 
         // 1. Intentar pago oficial contra GestoPago sendTx.do
         if (gestoPagoServiceClient != null && gestoPagoCryptoUtil != null) {
@@ -1061,39 +1105,69 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     int idServicio = parseEnteroSeguro(tieneTexto(request.getIdConvenio())
                             ? request.getIdConvenio() : request.getCodigoProveedor());
                     JSONObject senTx = construirPayloadSenTxGestoPagoMx(request, tipoOp, trace, idProducto, idServicio);
-                    String signed = gestoPagoCryptoUtil.cifrarTexto(senTx.toString());
+                    signed = gestoPagoCryptoUtil.cifrarTexto(senTx.toString());
                     String formBody = "random=" + URLEncoder.encode(System.currentTimeMillis() + "_rand", StandardCharsets.UTF_8)
                             + "&signed=" + URLEncoder.encode(signed, StandardCharsets.UTF_8);
 
                     String xml = gestoPagoServiceClient.sendTx("Bearer " + token, formBody);
+                    rawXml = xml;
                     GestoPagoXmlResultado parsed = parsearXmlGestoPago(xml);
+                    ultimoParsed = parsed;
 
                     if ("01".equals(parsed.codigo)) {
-                        return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed);
+                        return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed, xml);
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
-                        return registrarPagoRechazadoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed);
+                        return registrarPagoNoExitosoGestoPagoOficial(
+                                request, cuenta, tipoOp, trace, signed, parsed, ESTADO_RECHAZADA, xml);
                     }
-                    log.warn("GestoPago oficial sendTx.do devolvio codigo {} ({}); activando respaldo simulado automatico.",
-                            parsed.codigo, parsed.texto);
+                    fueTimeout = "82".equals(parsed.codigo);
+                    log.warn("GestoPago oficial sendTx.do devolvio codigo {} ({}); permitirRespaldo={}.",
+                            parsed.codigo, parsed.texto, permitirRespaldo);
+                } else {
+                    errorComunicacion = "No se pudo obtener token JWT activo de GestoPago";
                 }
             } catch (Exception ex) {
-                if (!respaldoSimuladoGestoPago) {
-                    throw new ValidacionException(MensajeError.GESTOPAGO_COMUNICACION, ex.getMessage(), ex);
-                }
-                log.warn("Fallo comunicacion con GestoPago oficial sendTx.do ({}); activando respaldo simulado automatico.",
-                        ex.getMessage());
+                fueTimeout = ex.getCause() instanceof java.net.SocketTimeoutException
+                        || (ex.getMessage() != null && ex.getMessage().toLowerCase(Locale.ROOT).contains("timeout"));
+                errorComunicacion = tieneTexto(ex.getMessage()) ? ex.getMessage() : "Error de comunicacion con GestoPago";
+                log.warn("Fallo comunicacion con GestoPago oficial sendTx.do ({}); permitirRespaldo={}.",
+                        errorComunicacion, permitirRespaldo);
             }
+        } else if (!permitirRespaldo) {
+            errorComunicacion = "Cliente oficial GestoPago no configurado en este contexto";
         }
 
-        if (!respaldoSimuladoGestoPago) {
-            throw new ValidacionException(MensajeError.GESTOPAGO_COMUNICACION,
-                    "GestoPago oficial bloqueo la IP de origen y el respaldo simulado esta deshabilitado");
+        if (!permitirRespaldo) {
+            String realCode = ultimoParsed != null && tieneTexto(ultimoParsed.codigo)
+                    ? ultimoParsed.codigo
+                    : (fueTimeout ? "82" : "ERR_API");
+            String realTexto = ultimoParsed != null && tieneTexto(ultimoParsed.texto)
+                    ? ultimoParsed.texto
+                    : (tieneTexto(errorComunicacion) ? errorComunicacion : "Sin respuesta de GestoPago oficial");
+            String estadoFinal = fueTimeout ? ESTADO_NO_CONFIRMADA : ESTADO_RECHAZADA;
+            GestoPagoXmlResultado resultadoReal = new GestoPagoXmlResultado(
+                    realCode,
+                    "Respuesta real GestoPago [" + realCode + "]: " + realTexto,
+                    ultimoParsed != null ? ultimoParsed.idTx : null,
+                    ultimoParsed != null ? ultimoParsed.numAutorizacion : null,
+                    ultimoParsed != null ? ultimoParsed.pin : null,
+                    ultimoParsed != null ? ultimoParsed.legend : null,
+                    ultimoParsed != null ? ultimoParsed.saldo : null
+            );
+            return registrarPagoNoExitosoGestoPagoOficial(
+                    request, cuenta, tipoOp, trace,
+                    tieneTexto(signed) ? signed : "GESTOPAGO_REAL_ERROR",
+                    resultadoReal,
+                    estadoFinal,
+                    tieneTexto(rawXml) ? rawXml : realTexto
+            );
         }
 
         return procesarPagoSimuladoGestoPagoMx(
                 request, cuenta, tipoOp, trace,
-                "Pago exitoso en respaldo simulado GestoPago México (API oficial con IP bloqueada código 05)");
+                "Pago exitoso en respaldo simulado GestoPago México (API oficial con IP bloqueada código 05)",
+                rawXml);
     }
 
     private JSONObject construirPayloadSenTxGestoPagoMx(
@@ -1129,7 +1203,8 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String tipoOp,
             String trace,
             String signed,
-            GestoPagoXmlResultado parsed) {
+            GestoPagoXmlResultado parsed,
+            String rawXml) {
         BigDecimal monto = limpiarMonto(request.getMonto());
         BigDecimal saldoAnterior = limpiarMonto(cuenta.getSaldo());
         BigDecimal saldoNuevo = limpiarMonto(saldoAnterior.subtract(monto));
@@ -1147,32 +1222,39 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         tx.setSenTxCifrado(signed);
         TransaccionPago guardada = transaccionPagoRepository.save(tx);
 
-        return construirRespuestaPagoMx(
+        PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoNuevo,
                 monto, idTx, auth, trace, "01", msg, ESTADO_EXITOSA, false, PROVEEDOR_GESTOPAGO, ticket);
+        resp.setPinContenido(parsed.pin);
+        resp.setRespuestaRealProveedor(rawXml);
+        return resp;
     }
 
-    private PagoPuntoredResponse registrarPagoRechazadoGestoPagoOficial(
+    private PagoPuntoredResponse registrarPagoNoExitosoGestoPagoOficial(
             PagoPuntoredRequest request,
             Cuenta cuenta,
             String tipoOp,
             String trace,
             String signed,
-            GestoPagoXmlResultado parsed) {
+            GestoPagoXmlResultado parsed,
+            String estado,
+            String rawXml) {
         BigDecimal monto = limpiarMonto(request.getMonto());
         BigDecimal saldoAnterior = limpiarMonto(cuenta.getSaldo());
         String msg = tieneTexto(parsed.texto) ? parsed.texto : "Transaccion rechazada por GestoPago";
         TransaccionPago tx = construirEntidadTransaccion(
                 request, cuenta, tipoOp, trace, monto, parsed.idTx, parsed.numAutorizacion,
-                parsed.codigo, msg, ESTADO_RECHAZADA, null);
+                parsed.codigo, msg, estado, null);
         tx.setProveedor(PROVEEDOR_GESTOPAGO);
         tx.setSenTxCifrado(signed);
         TransaccionPago guardada = transaccionPagoRepository.save(tx);
 
-        return construirRespuestaPagoMx(
+        PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoAnterior,
                 monto, parsed.idTx, parsed.numAutorizacion, trace, parsed.codigo, msg,
-                ESTADO_RECHAZADA, false, PROVEEDOR_GESTOPAGO, null);
+                estado, false, PROVEEDOR_GESTOPAGO, null);
+        resp.setRespuestaRealProveedor(rawXml);
+        return resp;
     }
 
     private PagoPuntoredResponse procesarPagoSimuladoGestoPagoMx(
@@ -1180,7 +1262,8 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             Cuenta cuenta,
             String tipoOp,
             String trace,
-            String mensajeDetalle) {
+            String mensajeDetalle,
+            String rawXmlOficialPrevio) {
         BigDecimal monto = limpiarMonto(request.getMonto());
         BigDecimal saldoAnterior = limpiarMonto(cuenta.getSaldo());
         BigDecimal saldoNuevo = limpiarMonto(saldoAnterior.subtract(monto));
@@ -1206,10 +1289,13 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
 
         log.info("Pago GestoPago MX simulado registrado - idTx={} cuenta={} monto={} MXN",
                 guardada.getId(), cuenta.getNumeroCuenta(), monto);
-        return construirRespuestaPagoMx(
+        PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoNuevo,
                 monto, idTxProveedor, authCode, trace, "01", mensajeDetalle,
                 ESTADO_EXITOSA, true, PROVEEDOR_GESTOPAGO_SIMULADO, ticket);
+        resp.setPinContenido(pinDigital);
+        resp.setRespuestaRealProveedor(rawXmlOficialPrevio);
+        return resp;
     }
 
     private PagoPuntoredResponse construirRespuestaPagoMx(

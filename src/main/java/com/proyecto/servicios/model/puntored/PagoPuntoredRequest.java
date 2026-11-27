@@ -76,6 +76,12 @@ public class PagoPuntoredRequest {
      */
     private Boolean simularPago;
 
+    /**
+     * Controla si ante bloqueo de IP / fallo tecnico oficial se activa el respaldo simulado (true)
+     * o se expone directamente la respuesta real del proveedor (false).
+     */
+    private Boolean usarRespaldoSimulado;
+
     @Pattern(regexp = "^([0-9]{6})?$", message = "Código 1: El PIN 2FA debe tener exactamente 6 dígitos")
     private String pin2fa;
 
