@@ -61,9 +61,11 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     public LoginResponse login(LoginRequest request) {
         log.info("Intento de login - correoHash calculado");
-        String correoHash = hashUtil.sha256(request.getCorreo());
+        String correoLimpio = request.getCorreo() != null ? request.getCorreo().trim() : "";
+        String correoHash = hashUtil.sha256(correoLimpio);
 
         Usuario usuario = usuarioRepository.findByCorreoHash(correoHash)
+                .or(() -> usuarioRepository.findByCorreoHash(hashUtil.sha256(correoLimpio.toLowerCase())))
                 .orElseThrow(() -> new ValidacionException(MensajeError.CREDENCIALES_INVALIDAS));
 
         if (!passwordEncoder.matches(request.getPassword(), usuario.getPasswordHash())) {

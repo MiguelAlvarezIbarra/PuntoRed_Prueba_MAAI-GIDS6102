@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
@@ -246,6 +247,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
                   decoration: const InputDecoration(
                     hintText: 'Buscar por servicio, referencia o folio...',
                     prefixIcon: Icon(Icons.search_rounded),

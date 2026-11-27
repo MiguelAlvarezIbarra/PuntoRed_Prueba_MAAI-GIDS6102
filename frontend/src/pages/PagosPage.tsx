@@ -13,6 +13,11 @@ import type {
   ValidacionReferenciaResponse,
 } from '../types/api';
 import { formatAccountNumber, formatCurrency, formatDateTime } from '../utils/formatters';
+import {
+  sanitizeDecimalInput,
+  sanitizeDigitsOnly,
+  sanitizeSingleSpaceText,
+} from '../utils/inputSanitizers';
 
 interface PagosPageProps {
   prefillCuenta?: string;
@@ -43,13 +48,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   const [validacion, setValidacion] = useState<ValidacionReferenciaResponse | null>(null);
   const [validatingRef, setValidatingRef] = useState(false);
 
-  // Paso 3: Monto, confirmacion explicita, modo Real/Simulacion y 2FA (Equipo o Correo)
+  // Paso 3: Monto, confirmacion explicita y 2FA (Equipo o Correo)
   const [monto, setMonto] = useState(
     prefillServicio?.precioSugerido ? String(prefillServicio.precioSugerido) : '',
   );
   const [codigoRegistroSeleccionado, setCodigoRegistroSeleccionado] = useState('');
   const [confirmacionExplicita, setConfirmacionExplicita] = useState(false);
-  const [simularPago, setSimularPago] = useState(false);
   const [useDevice2fa, setUseDevice2fa] = useState(deviceAuthStatus.platformAvailable);
   const [pinSolicitado, setPinSolicitado] = useState<Pin2faResponse | null>(null);
   const [pin2fa, setPin2fa] = useState('');
@@ -137,6 +141,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
 
   const cuentaSeleccionada = cuentas.find((c) => c.numeroCuenta === numeroCuenta);
 
+  const esRecaudoServicio = Boolean(
+    servicio &&
+      (servicio.tipoOperacion === 'RECAUDO' || servicio.tipoOperacion === 'RECAUDO_V2'),
+  );
+  const maxLenReferencia = esRecaudoServicio ? 30 : 10;
+
   const esProductoPrecioFijo = Boolean(
     servicio?.precioSugerido &&
       servicio.precioSugerido > 0 &&
@@ -159,6 +169,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
     setMonto(encontrado?.precioSugerido ? String(encontrado.precioSugerido) : '');
     setReferencia1('');
     setReferencia2('');
+    setCodigoIac('');
     resetValidacion();
   };
 
@@ -168,9 +179,25 @@ export const PagosPage: React.FC<PagosPageProps> = ({
       setAlert({ type: 'warning', title: 'Selecciona un servicio', message: 'Elige primero el producto o servicio a pagar.' });
       return;
     }
-    const refTrim = referencia1.trim();
+    const refTrim = sanitizeDigitsOnly(referencia1, maxLenReferencia);
     if (!refTrim) {
-      setAlert({ type: 'warning', title: 'Referencia requerida', message: 'Ingresa la referencia o número de línea antes de validar.' });
+      setAlert({ type: 'warning', title: 'Referencia requerida', message: 'Ingresa únicamente dígitos numéricos válidos en la referencia.' });
+      return;
+    }
+    if (!esRecaudoServicio && (!/^\d{10}$/.test(refTrim) || /^0+$/.test(refTrim))) {
+      setAlert({
+        type: 'warning',
+        title: 'Número de línea inválido',
+        message: 'La referencia o número celular debe tener exactamente 10 dígitos numéricos válidos (sin letras ni espacios).',
+      });
+      return;
+    }
+    if (esRecaudoServicio && (!/^\d{8,30}$/.test(refTrim) || /^0+$/.test(refTrim))) {
+      setAlert({
+        type: 'warning',
+        title: 'Referencia de servicio inválida',
+        message: 'Ingresa entre 8 y 30 dígitos numéricos válidos (no se permiten letras, espacios ni caracteres especiales).',
+      });
       return;
     }
 
@@ -278,8 +305,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
       return;
     }
     const montoNum = Number.parseFloat(monto);
-    if (Number.isNaN(montoNum) || montoNum < 1) {
-      setAlert({ type: 'warning', title: 'Monto inválido', message: 'El monto a pagar debe ser mayor o igual a $1.00.' });
+    if (!Number.isFinite(montoNum) || montoNum < 1 || montoNum > 1000000) {
+      setAlert({ type: 'warning', title: 'Monto inválido', message: 'El monto a pagar debe estar entre $1.00 y $1,000,000.00 MXN.' });
       return;
     }
     if (!confirmacionExplicita) {
@@ -348,9 +375,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
         confirmacionExplicita: true,
         metodo2fa: useDevice2fa ? 'BIOMETRIA_MOVIL' : 'PIN_CORREO',
         biometriaVerificada: useDevice2fa ? true : undefined,
-        simularPago: usarRespaldoSimulado && simularPago ? true : undefined,
         usarRespaldoSimulado,
-        pin2fa: useDevice2fa ? undefined : pin2fa.trim(),
+        pin2fa: useDevice2fa ? undefined : sanitizeDigitsOnly(pin2fa, 6),
       });
 
       setResultadoPago(res);
@@ -476,9 +502,6 @@ export const PagosPage: React.FC<PagosPageProps> = ({
             onChange={(e) => {
               const next = e.target.checked;
               setUsarRespaldoSimulado(next);
-              if (!next) {
-                setSimularPago(false);
-              }
               resetValidacion();
               setAlert(null);
             }}
@@ -546,7 +569,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   className="form-control"
                   placeholder="Filtrar por nombre, código, categoría o tipo (CFE, Telcel, Virgin)..."
                   value={servicioBusqueda}
-                  onChange={(e) => setServicioBusqueda(e.target.value)}
+                  maxLength={80}
+                  onChange={(e) => setServicioBusqueda(sanitizeSingleSpaceText(e.target.value, 80))}
                 />
                 {servicioBusqueda && (
                   <button
@@ -618,15 +642,17 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={maxLenReferencia}
                   className="form-control form-control-lg font-monospace"
                   placeholder={
-                    servicio?.tipoOperacion === 'RECAUDO' || servicio?.tipoOperacion === 'RECAUDO_V2'
-                      ? 'Ej: número de factura, contrato o cuenta'
-                      : 'Ej: 3001234567'
+                    esRecaudoServicio
+                      ? 'Ej: 123456789012 (8 a 30 dígitos numéricos)'
+                      : 'Ej: 5512345678 (10 dígitos numéricos)'
                   }
                   value={referencia1}
                   onChange={(e) => {
-                    setReferencia1(e.target.value);
+                    setReferencia1(sanitizeDigitsOnly(e.target.value, maxLenReferencia));
                     resetValidacion();
                   }}
                 />
@@ -640,10 +666,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                     </label>
                     <input
                       type="text"
-                      className="form-control"
+                      inputMode="numeric"
+                      maxLength={30}
+                      className="form-control font-monospace"
                       value={referencia2}
                       onChange={(e) => {
-                        setReferencia2(e.target.value);
+                        setReferencia2(sanitizeDigitsOnly(e.target.value, 30));
                         resetValidacion();
                       }}
                     />
@@ -652,10 +680,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                     <label className="form-label">Código IAC (si aplica)</label>
                     <input
                       type="text"
-                      className="form-control"
+                      inputMode="numeric"
+                      maxLength={20}
+                      className="form-control font-monospace"
                       value={codigoIac}
                       onChange={(e) => {
-                        setCodigoIac(e.target.value);
+                        setCodigoIac(sanitizeDigitsOnly(e.target.value, 20));
                         resetValidacion();
                       }}
                     />
@@ -755,35 +785,30 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 </div>
               )}
 
-              <div className="row g-3 mb-3">
+              <div className="row g-3 mb-3 align-items-center">
                 <div className="col-md-6">
-                  <label className="form-label fw-semibold">Modo de operación</label>
-                  <div className="btn-group w-100" role="group">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${!simularPago || !usarRespaldoSimulado ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setSimularPago(false)}
-                    >
-                      <i className="bi bi-cloud-check me-1" />
-                      {usarRespaldoSimulado ? 'Real (c/ Respaldo)' : 'Solo API Real'}
-                    </button>
-                    {usarRespaldoSimulado && (
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${simularPago ? 'btn-primary' : 'btn-outline-primary'}`}
-                        onClick={() => setSimularPago(true)}
-                      >
-                        <i className="bi bi-flask me-1" />
-                        Simulación
-                      </button>
-                    )}
-                  </div>
-                  <div className="form-text">
-                    {!usarRespaldoSimulado
-                      ? 'Switch en Solo API Real: consultará sendTx.do directo en GestoPago y mostrará su respuesta real sin simular.'
-                      : simularPago
-                        ? 'Valida referencia, saldo y 2FA, y genera un comprobante simulado sin cobro real.'
-                        : 'Intenta GestoPago oficial; si la IP está bloqueada o no responde, usa respaldo simulado automáticamente.'}
+                  <div
+                    className={`p-3 rounded-3 border small ${
+                      usarRespaldoSimulado
+                        ? 'border-primary bg-primary bg-opacity-10'
+                        : 'border-warning bg-warning bg-opacity-10'
+                    }`}
+                  >
+                    <div className="fw-semibold d-flex align-items-center gap-2">
+                      <i
+                        className={`bi ${
+                          usarRespaldoSimulado ? 'bi-shield-check text-primary' : 'bi-cloud-arrow-up text-warning'
+                        }`}
+                      />
+                      <span>
+                        {usarRespaldoSimulado ? 'Switch: Oficial + Respaldo IP' : 'Switch: Solo API Real'}
+                      </span>
+                    </div>
+                    <div className="text-body-secondary mt-1">
+                      {usarRespaldoSimulado
+                        ? 'Intentará GestoPago oficial y simulará automáticamente solo si la IP sigue bloqueada.'
+                        : 'Enviará directo a sendTx.do y mostrará la respuesta real sin simular.'}
+                    </div>
                   </div>
                 </div>
 
@@ -829,13 +854,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   <div className="input-group">
                     <span className="input-group-text">$</span>
                     <input
-                      type="number"
-                      step="1"
-                      min="1"
+                      type="text"
+                      inputMode="decimal"
                       className="form-control fw-bold"
                       readOnly={esProductoPrecioFijo || validacion?.montoEditable === false}
                       value={monto}
-                      onChange={(e) => setMonto(e.target.value)}
+                      onChange={(e) => setMonto(sanitizeDecimalInput(e.target.value, 7, 2))}
                     />
                   </div>
                   {esProductoPrecioFijo || validacion?.montoEditable === false ? (
@@ -880,11 +904,12 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                       <div className="input-group">
                         <input
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           className="form-control font-monospace text-center fw-bold"
                           placeholder="6 dígitos"
                           value={pin2fa}
-                          onChange={(e) => setPin2fa(e.target.value)}
+                          onChange={(e) => setPin2fa(sanitizeDigitsOnly(e.target.value, 6))}
                         />
                         <button
                           type="button"
@@ -1154,9 +1179,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                     <strong>
                       {!usarRespaldoSimulado
                         ? 'Solo API Real (GestoPago)'
-                        : simularPago
-                          ? 'Simulación'
-                          : 'Real (c/ Respaldo)'}{' '}
+                        : 'Oficial + Respaldo IP (Fallback)'}{' '}
                       · {useDevice2fa ? 'Equipo (Windows Hello)' : 'PIN Correo'}
                     </strong>
                   </div>

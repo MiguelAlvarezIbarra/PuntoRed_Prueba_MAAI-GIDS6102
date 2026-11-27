@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../state/app_state.dart';
 
@@ -69,9 +71,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }
 
   Future<void> _consultarPorNumero() async {
-    final numCuenta = _manualAccountCtrl.text.replaceAll(RegExp(r'\s+'), '');
-    if (numCuenta.isEmpty) {
-      setState(() => _error = 'Ingresa un número de cuenta de 18 dígitos.');
+    final numCuenta = _manualAccountCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (!RegExp(r'^\d{18}$').hasMatch(numCuenta)) {
+      setState(() => _error = 'Ingresa un número de cuenta válido de 18 dígitos.');
       return;
     }
     setState(() {
@@ -96,14 +98,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Future<void> _abonarSaldo() async {
     final targetCuenta = (_selectedAccount?.numeroCuenta ?? _manualAccountCtrl.text)
-        .replaceAll(RegExp(r'\s+'), '');
-    final monto = double.tryParse(_depositAmountCtrl.text.trim());
-    if (targetCuenta.isEmpty) {
-      setState(() => _error = 'Selecciona o ingresa una cuenta para abonar.');
+        .replaceAll(RegExp(r'\D'), '');
+    final monto = double.tryParse(_depositAmountCtrl.text.trim().replaceAll(',', '.'));
+    if (!RegExp(r'^\d{18}$').hasMatch(targetCuenta)) {
+      setState(() => _error = 'Selecciona o ingresa una cuenta válida de 18 dígitos.');
       return;
     }
-    if (monto == null || monto <= 0) {
-      setState(() => _error = 'Ingresa un monto válido mayor a 0.');
+    if (monto == null || monto <= 0 || monto > 10000000) {
+      setState(() => _error = 'Ingresa un monto válido entre \$1 y \$10,000,000.');
       return;
     }
     setState(() {
@@ -270,6 +272,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   TextField(
                     controller: _manualAccountCtrl,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(18),
+                    ],
                     decoration: const InputDecoration(
                       labelText: 'Número de cuenta (18 dígitos)',
                       border: OutlineInputBorder(),
@@ -285,6 +291,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   TextField(
                     controller: _depositAmountCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      DecimalInputFormatter(maxIntegerDigits: 8, maxDecimalDigits: 2),
+                    ],
                     decoration: const InputDecoration(
                       labelText: 'Monto a abonar (MXN)',
                       prefixText: '\$ ',

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
 import type { HistorialPagoItem } from '../types/api';
 import { formatAccountNumber, formatCurrency, formatDateTime } from '../utils/formatters';
+import { sanitizeDigitsOnly } from '../utils/inputSanitizers';
 
 function getEstadoBadge(estado: string): { cls: string; label: string; icon: string } {
   switch (estado) {
@@ -144,10 +145,12 @@ export const HistorialPage: React.FC = () => {
           <div className="col-md-4">
             <input
               type="text"
+              inputMode="numeric"
+              maxLength={18}
               className="form-control form-control-sm font-monospace"
               placeholder="Filtrar por cuenta (18 dígitos)..."
               value={cuentaFiltro}
-              onChange={(e) => setCuentaFiltro(e.target.value)}
+              onChange={(e) => setCuentaFiltro(sanitizeDigitsOnly(e.target.value, 18))}
             />
           </div>
         </div>

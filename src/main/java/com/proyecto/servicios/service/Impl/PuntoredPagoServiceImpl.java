@@ -41,6 +41,7 @@ import com.proyecto.servicios.service.PuntoredTokenService;
 import com.proyecto.servicios.util.CryptoUtil;
 import com.proyecto.servicios.util.GestoPagoCryptoUtil;
 import com.proyecto.servicios.util.HashUtil;
+import com.proyecto.servicios.util.InputSanitizer;
 import com.proyecto.servicios.util.Roles;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +51,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -68,6 +70,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
@@ -107,7 +110,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
 
     private static final Pattern PATRON_CELULAR = Pattern.compile("^[0-9]{10}$");
     private static final Pattern PATRON_REFERENCIA_GENERAL = Pattern.compile("^[A-Za-z0-9._-]{4,50}$");
-    private static final Pattern PATRON_REFERENCIA_SERVICIO_MX = Pattern.compile("^[A-Za-z0-9._-]{8,35}$");
+    private static final Pattern PATRON_REFERENCIA_SERVICIO_MX = Pattern.compile("^[0-9]{8,30}$");
     private static final Pattern PATRON_SOLO_CEROS = Pattern.compile("^[A-Za-z]{0,4}0+$");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter FORMATO_HORA_LOCAL_GP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -132,6 +135,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
     private final int idDistribuidorGestoPago;
     private final SecureRandom random = new SecureRandom();
     private final AtomicInteger secuenciaTrace = new AtomicInteger(10);
+    private final ConcurrentHashMap<String, Object> locksPorCuenta = new ConcurrentHashMap<>();
 
     public PuntoredPagoServiceImpl(
             PuntoredTokenService tokenService,
@@ -256,34 +260,60 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
     }
 
     @Override
+    @Transactional
     public PagoPuntoredResponse realizarPago(PagoPuntoredRequest request, InfoToken infoToken) {
         if (!Boolean.TRUE.equals(request.getConfirmacionExplicita())) {
             throw new ValidacionException(MensajeError.CONFIRMACION_PAGO_REQUERIDA);
         }
 
-        String tipoOp = normalizarOperacion(request.getTipoOperacion());
-        TokenValidacionPayload validacion = verificarTokenValidacion(request, infoToken, tipoOp);
-        Cuenta cuenta = validarCuentaYPermisos(request.getNumeroCuenta(), infoToken, request.getMonto());
-        validarAutorizacion2fa(request, cuenta.getCliente().getId());
+        String cuentaLockKey = request.getNumeroCuenta() != null ? request.getNumeroCuenta().trim() : "";
+        Object accountLock = locksPorCuenta.computeIfAbsent(cuentaLockKey, k -> new Object());
+        synchronized (accountLock) {
+            String tipoOp = normalizarOperacion(request.getTipoOperacion());
+            TokenValidacionPayload validacion = verificarTokenValidacion(request, infoToken, tipoOp);
+            Cuenta cuenta = validarCuentaYPermisos(request.getNumeroCuenta(), infoToken, request.getMonto());
 
-        String trace = tieneTexto(request.getTraceValidacion())
-                ? request.getTraceValidacion().trim()
-                : (tieneTexto(validacion.trace) ? validacion.trace : generarTraceNumerico());
-
-        if (MODO_GESTOPAGO_MX.equalsIgnoreCase(proveedorModo)) {
-            return procesarPagoGestoPagoMx(request, cuenta, tipoOp, trace);
-        }
-
-        if (Boolean.TRUE.equals(request.getSimularPago())) {
-            if (!properties.isPermitirSimulacion()) {
-                throw new ValidacionException(MensajeError.DATOS_NO_VALIDOS,
-                        "La simulación de pagos está deshabilitada en este entorno");
+            String trace = tieneTexto(request.getTraceValidacion())
+                    ? request.getTraceValidacion().trim()
+                    : (tieneTexto(validacion.trace) ? validacion.trace : generarTraceNumerico());
+            if (transaccionPagoRepository != null && tieneTexto(trace)) {
+                Optional<TransaccionPago> previa = transaccionPagoRepository.findByTrace(trace);
+                if (previa.isPresent() && ESTADO_EXITOSA.equalsIgnoreCase(previa.get().getEstado())) {
+                    throw new ValidacionException(MensajeError.PUNTORED_REFERENCIA_NO_VALIDADA);
+                }
             }
-            return procesarPagoSimulado(request, cuenta, tipoOp, trace);
-        }
 
-        PuntoredHttpResult resultadoProveedor = ejecutarPagoEnProveedor(request, tipoOp, trace);
-        return procesarYPersistirResultadoPago(request, cuenta, tipoOp, trace, resultadoProveedor);
+            validarAutorizacion2fa(request, cuenta.getCliente().getId());
+            sanitizarCamposVisualesPago(request);
+
+            if (MODO_GESTOPAGO_MX.equalsIgnoreCase(proveedorModo)) {
+                return procesarPagoGestoPagoMx(request, cuenta, tipoOp, trace);
+            }
+
+            if (Boolean.TRUE.equals(request.getSimularPago()) && !Boolean.FALSE.equals(request.getUsarRespaldoSimulado())) {
+                if (!properties.isPermitirSimulacion()) {
+                    throw new ValidacionException(MensajeError.DATOS_NO_VALIDOS,
+                            "La simulación de pagos está deshabilitada en este entorno");
+                }
+                return procesarPagoSimulado(request, cuenta, tipoOp, trace);
+            }
+
+            PuntoredHttpResult resultadoProveedor = ejecutarPagoEnProveedor(request, tipoOp, trace);
+            return procesarYPersistirResultadoPago(request, cuenta, tipoOp, trace, resultadoProveedor);
+        }
+    }
+
+    private void sanitizarCamposVisualesPago(PagoPuntoredRequest request) {
+        request.setLogoUrl(InputSanitizer.limpiarUrlImagen(request.getLogoUrl()));
+        if (request.getNombreServicio() != null) {
+            request.setNombreServicio(InputSanitizer.limpiarTextoSeguro(request.getNombreServicio(), 120));
+        }
+        if (request.getNombreProducto() != null) {
+            request.setNombreProducto(InputSanitizer.limpiarTextoSeguro(request.getNombreProducto(), 150));
+        }
+        if (request.getCategoria() != null) {
+            request.setCategoria(InputSanitizer.limpiarTextoSeguro(request.getCategoria(), 100));
+        }
     }
 
     @Override
@@ -938,7 +968,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     ref1,
                     ref2,
                     "02",
-                    "Referencia invalida: ingresa entre 8 y 35 caracteres alfanumericos validos",
+                    "Referencia invalida: ingresa unicamente digitos numericos (entre 8 y 30 digitos, sin letras ni espacios)",
                     trace
             );
         }
@@ -983,7 +1013,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                         return construirValidacionFallida(
                                 OP_RECAUDO, request.getIdConvenio(), request.getCodigoProducto(), ref1, ref2,
                                 parsed.codigo,
-                                tieneTexto(parsed.texto) ? parsed.texto : "Referencia invalida en GestoPago", trace
+                                formatearMensajeLimpioGestoPago(parsed.codigo, parsed.texto), trace
                         );
                     }
                     log.warn("GestoPago oficial verifyReference.do rechazo origen/IP (codigo={}, texto={}); permitirRespaldo={}.",
@@ -1073,7 +1103,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             Cuenta cuenta,
             String tipoOp,
             String trace) {
-        if (Boolean.TRUE.equals(request.getSimularPago())) {
+        if (Boolean.TRUE.equals(request.getSimularPago()) && !Boolean.FALSE.equals(request.getUsarRespaldoSimulado())) {
             if (!properties.isPermitirSimulacion()) {
                 throw new ValidacionException(MensajeError.DATOS_NO_VALIDOS,
                         "La simulación de pagos está deshabilitada en este entorno");
@@ -1113,8 +1143,17 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                         return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed, null);
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
+                        GestoPagoXmlResultado parsedLimpio = new GestoPagoXmlResultado(
+                                parsed.codigo,
+                                formatearMensajeLimpioGestoPago(parsed.codigo, parsed.texto),
+                                parsed.idTx,
+                                parsed.numAutorizacion,
+                                parsed.pin,
+                                parsed.legend,
+                                parsed.saldo
+                        );
                         return registrarPagoNoExitosoGestoPagoOficial(
-                                request, cuenta, tipoOp, trace, signed, parsed, ESTADO_RECHAZADA, null);
+                                request, cuenta, tipoOp, trace, signed, parsedLimpio, ESTADO_RECHAZADA, null);
                     }
                     fueTimeout = "82".equals(parsed.codigo);
                     log.warn("GestoPago oficial sendTx.do devolvio codigo {} ({}); permitirRespaldo={}.",
@@ -1211,8 +1250,14 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
     }
 
     private String formatearMensajeLimpioGestoPago(String codigo, String textoXml) {
-        if ("05".equals(codigo) || (textoXml != null && textoXml.toLowerCase(Locale.ROOT).contains("origen valido"))) {
-            return "Código 05: Origen Valido — La IP del servidor no está autorizada por GestoPago en este momento.";
+        String lower = textoXml != null ? textoXml.toLowerCase(Locale.ROOT) : "";
+        if ("05".equals(codigo)
+                || lower.contains("origen valido")
+                || lower.contains("validips")
+                || lower.contains("isvalid=false")
+                || lower.contains("validationcompleted=false")) {
+            String codMostrar = tieneTexto(codigo) ? codigo : "05";
+            return "Código " + codMostrar + ": Origen Valido — La IP del servidor no está autorizada por GestoPago en este momento.";
         }
         if ("82".equals(codigo)) {
             return "Código 82: Tiempo de espera agotado en GestoPago; la operación no fue aplicada.";
@@ -1222,7 +1267,10 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     ? textoXml
                     : "No fue posible completar la operación con GestoPago en este momento.";
         }
-        String limpio = tieneTexto(textoXml) ? textoXml.trim() : "Operación rechazada por el proveedor.";
+        String limpio = tieneTexto(textoXml) ? InputSanitizer.limpiarTextoSeguro(textoXml, 250) : "Operación rechazada por el proveedor.";
+        if (limpio.contains("{") || limpio.contains("http://") || limpio.contains("https://")) {
+            limpio = "El proveedor rechazó la solicitud en este momento.";
+        }
         return tieneTexto(codigo) ? "Código " + codigo + ": " + limpio : limpio;
     }
 
@@ -1493,10 +1541,18 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
     }
 
     private boolean esBloqueoIpOErrorTecnicoGestoPago(String codigo, String texto) {
-        if ("05".equals(codigo) || "82".equals(codigo) || "99".equals(codigo) || !tieneTexto(codigo)) {
+        if ("05".equals(codigo) || "55".equals(codigo) || "82".equals(codigo) || "99".equals(codigo) || !tieneTexto(codigo)) {
             return true;
         }
-        return texto != null && texto.toLowerCase(Locale.ROOT).contains("origen valido");
+        if (texto == null) {
+            return false;
+        }
+        String lower = texto.toLowerCase(Locale.ROOT);
+        return lower.contains("origen valido")
+                || lower.contains("validips")
+                || lower.contains("isvalid=false")
+                || lower.contains("validationcompleted=false")
+                || lower.contains("ip no autorizada");
     }
 
     private GestoPagoXmlResultado parsearXmlGestoPago(String xml) {

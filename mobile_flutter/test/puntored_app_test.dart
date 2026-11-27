@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:puntored_mobile/core/formatters.dart';
+import 'package:puntored_mobile/core/input_formatters.dart';
 import 'package:puntored_mobile/models/api_models.dart';
 import 'package:puntored_mobile/screens/auth_screen.dart';
 import 'package:puntored_mobile/screens/payment_screen.dart';
@@ -459,6 +460,7 @@ void main() {
 
       String? capturedMetodo2fa;
       bool? capturedBiometria;
+      bool? capturedRespaldo;
       bool? capturedSimularPago;
 
       final client = MockClient((req) async {
@@ -539,15 +541,17 @@ void main() {
           final body = jsonDecode(req.body) as Map<String, dynamic>;
           capturedMetodo2fa = body['metodo2fa']?.toString();
           capturedBiometria = body['biometriaVerificada'] as bool?;
+          capturedRespaldo = body['usarRespaldoSimulado'] as bool?;
           capturedSimularPago = body['simularPago'] as bool?;
+          final esSimulada = capturedRespaldo == true;
           return http.Response(
             jsonEncode({
               'codigo': 0,
               'mensaje': 'Simulación de pago aplicada exitosamente',
               'estado': 'EXITOSA',
               'transaccionConfirmada': true,
-              'simulada': capturedSimularPago == true,
-              'proveedor': capturedSimularPago == true ? 'PUNTORED_SIMULADO' : 'PUNTORED',
+              'simulada': esSimulada,
+              'proveedor': esSimulada ? 'GESTOPAGO_SIMULADO' : 'GESTOPAGO',
               'idTransaccionLocal': 99,
               'numeroCuenta': '848380128311868821',
               'nombreServicio': 'TELCEL',
@@ -558,6 +562,7 @@ void main() {
               'saldoNuevo': 4950.0,
             }),
             200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         return http.Response('{}', 200);
@@ -604,18 +609,12 @@ void main() {
       await tester.tap(openBtn);
       await tester.pumpAndSettle();
 
-      // Inicia con modo Real y Huella/Face seleccionado
-      expect(find.byKey(const ValueKey('paymentSimulationToggle')), findsOneWidget);
+      // Usa directamente el switch global (sin toggle duplicado Real/Simulación) y Huella/Face seleccionado
+      expect(find.byKey(const ValueKey('paymentSimulationToggle')), findsNothing);
+      expect(find.text('Oficial + Respaldo IP'), findsOneWidget);
       expect(find.byKey(const ValueKey('payment2faMethodToggle')), findsOneWidget);
       expect(find.byKey(const ValueKey('biometricPaymentBox')), findsOneWidget);
       expect(find.text('Autorizar con Huella'), findsOneWidget);
-
-      // Cambiar modo a Simulación
-      await tester.ensureVisible(find.text('Simulación'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Simulación'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Modo simulación transparente'), findsOneWidget);
 
       // Cambiar toggle a Correo y solicitar PIN
       await tester.tap(find.text('Correo'));
@@ -644,7 +643,8 @@ void main() {
       expect(driver.authenticateCalls, 2); // 1 en login + 1 al autorizar pago
       expect(capturedMetodo2fa, 'BIOMETRIA_MOVIL');
       expect(capturedBiometria, isTrue);
-      expect(capturedSimularPago, isTrue);
+      expect(capturedRespaldo, isTrue);
+      expect(capturedSimularPago, isNull);
       await tester.scrollUntilVisible(
         find.text('Resultado de la Operación'),
         200,
@@ -764,6 +764,67 @@ void main() {
       expect(pago.esSimulada, isFalse);
       expect(pago.mensaje, contains('Origen Valido'));
       expect(pago.mensaje, isNot(contains('<RESPONSE>')));
+    });
+
+    test('InputFormatters impiden multiples espacios, caracteres SQL/HTML y letras en montos', () {
+      final nameFormatter = SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50);
+
+      // Permite "Miguel Ibarra", colapsa múltiples espacios al pegar o escribir y quita espacios iniciales
+      final pasted = nameFormatter.formatEditUpdate(
+        const TextEditingValue(text: ''),
+        const TextEditingValue(
+          text: '   Miguel       Ibarra   ',
+          selection: TextSelection.collapsed(offset: 25),
+        ),
+      );
+      expect(pasted.text, 'Miguel Ibarra ');
+
+      // Intentar teclear un segundo espacio seguido mantiene sin cambios el texto previo
+      final secondSpace = nameFormatter.formatEditUpdate(
+        const TextEditingValue(
+          text: 'Miguel ',
+          selection: TextSelection.collapsed(offset: 7),
+        ),
+        const TextEditingValue(
+          text: 'Miguel  ',
+          selection: TextSelection.collapsed(offset: 8),
+        ),
+      );
+      expect(secondSpace.text, 'Miguel ');
+
+      // Neutraliza dígitos, comillas SQL y símbolos en nombres
+      final sqliName = nameFormatter.formatEditUpdate(
+        const TextEditingValue(text: ''),
+        const TextEditingValue(
+          text: "Miguel'; DROP TABLE clientes;-- 123",
+          selection: TextSelection.collapsed(offset: 35),
+        ),
+      );
+      expect(sqliName.text, isNot(contains("'")));
+      expect(sqliName.text, isNot(contains(';')));
+      expect(sqliName.text, isNot(contains('1')));
+
+      // NoWhitespaceFormatter bloquea espacios y etiquetas HTML
+      final noWs = NoWhitespaceFormatter(maxLength: 72);
+      final pwdVal = noWs.formatEditUpdate(
+        const TextEditingValue(text: ''),
+        const TextEditingValue(
+          text: '  Cla ve<123>  ',
+          selection: TextSelection.collapsed(offset: 15),
+        ),
+      );
+      expect(pwdVal.text, 'Clave123');
+
+      // DecimalInputFormatter limita a decimales válidos positivos
+      final decimalFmt = DecimalInputFormatter(maxIntegerDigits: 6, maxDecimalDigits: 2);
+      final dec = decimalFmt.formatEditUpdate(
+        const TextEditingValue(text: ''),
+        const TextEditingValue(
+          text: 'abc125,459',
+          selection: TextSelection.collapsed(offset: 10),
+        ),
+      );
+      expect(dec.text, '125.45');
     });
   });
 }

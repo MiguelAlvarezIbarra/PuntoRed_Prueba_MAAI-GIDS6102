@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
 import type { ClienteRequest } from '../types/api';
 import { formatAccountNumber } from '../utils/formatters';
+import { isStrictEmail, sanitizeLoginPassword, sanitizeNoSpaces } from '../utils/inputSanitizers';
 
 export const AuthPage: React.FC = () => {
   const { login, theme, toggleTheme, apiBaseUrl, deviceAuthStatus } = useAuth();
@@ -33,10 +34,28 @@ export const AuthPage: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAlert(null);
+    const cleanCorreo = sanitizeNoSpaces(correo, 100);
+    const cleanPass = password.trim();
+    if (!isStrictEmail(cleanCorreo)) {
+      setAlert({
+        type: 'warning',
+        title: 'Correo inválido',
+        message: 'Ingresa un correo electrónico válido sin espacios en blanco.',
+      });
+      return;
+    }
+    if (!cleanPass || cleanPass.length > 128) {
+      setAlert({
+        type: 'warning',
+        title: 'Contraseña requerida',
+        message: 'Ingresa una contraseña válida (no solo espacios en blanco).',
+      });
+      return;
+    }
     setLoading(true);
     try {
       await login(
-        { correo: correo.trim(), password },
+        { correo: cleanCorreo, password: cleanPass },
         { requireDevice2fa: deviceAuthStatus.platformAvailable ? useDevice2fa : false },
       );
     } catch (err) {
@@ -168,7 +187,8 @@ export const AuthPage: React.FC = () => {
                     className="form-control form-control-lg"
                     placeholder="cliente@correo.com"
                     value={correo}
-                    onChange={(e) => setCorreo(e.target.value)}
+                    maxLength={100}
+                    onChange={(e) => setCorreo(sanitizeNoSpaces(e.target.value, 100))}
                     required
                   />
                 </div>
@@ -185,7 +205,8 @@ export const AuthPage: React.FC = () => {
                     className="form-control form-control-lg"
                     placeholder="••••••••"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    maxLength={128}
+                    onChange={(e) => setPassword(sanitizeLoginPassword(e.target.value, 128))}
                     required
                   />
                   <button

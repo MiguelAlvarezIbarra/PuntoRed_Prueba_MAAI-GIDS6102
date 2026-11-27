@@ -3,6 +3,7 @@ import { AlertBanner, type AlertBannerState } from '../components/AlertBanner';
 import { api, ApiClientError } from '../services/apiClient';
 import type { CuentaData, SaldoResponse } from '../types/api';
 import { formatAccountNumber, formatCurrency, formatDateTime } from '../utils/formatters';
+import { sanitizeDecimalInput } from '../utils/inputSanitizers';
 
 interface CuentasPageProps {
   prefillCuenta?: string;
@@ -98,12 +99,12 @@ export const CuentasPage: React.FC<CuentasPageProps> = ({ prefillCuenta, onGoToP
     }
 
     const monto = Number.parseFloat(montoAbono);
-    if (Number.isNaN(monto) || monto <= 0) {
+    if (!Number.isFinite(monto) || monto <= 0 || monto > 10000000) {
       setAlert({
         type: 'warning',
         title: 'Monto inválido',
         codigo: 2,
-        message: 'El monto a abonar debe ser mayor a cero.',
+        message: 'El monto a abonar debe estar entre $0.01 y $10,000,000.00 MXN.',
       });
       return;
     }
@@ -224,13 +225,12 @@ export const CuentasPage: React.FC<CuentasPageProps> = ({ prefillCuenta, onGoToP
               <div className="input-group">
                 <span className="input-group-text">$</span>
                 <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="form-control"
                   placeholder="250.00"
                   value={montoAbono}
-                  onChange={(e) => setMontoAbono(e.target.value)}
+                  onChange={(e) => setMontoAbono(sanitizeDecimalInput(e.target.value, 8, 2))}
                   required
                 />
               </div>

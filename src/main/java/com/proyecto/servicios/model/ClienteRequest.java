@@ -17,18 +17,18 @@ public class ClienteRequest {
 
     // ---- Datos personales ----
     @NotBlank(message = "Código 1: El nombre es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "Código 4: El nombre solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "Código 4: El nombre solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String nombre;
 
-    @Pattern(regexp = "^[\\p{L} ]{0,50}$", message = "Código 4: El segundo nombre solo debe contener letras y espacios")
+    @Pattern(regexp = "^(?:(?=.{1,50}$)[\\p{L}]+(?: [\\p{L}]+)*)?$", message = "Código 4: El segundo nombre solo permite letras con un solo espacio entre palabras")
     private String segundoNombre;
 
     @NotBlank(message = "Código 1: El apellido paterno es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "Código 4: El apellido paterno solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "Código 4: El apellido paterno solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String apellidoPaterno;
 
     @NotBlank(message = "Código 1: El apellido materno es obligatorio")
-    @Pattern(regexp = "^[\\p{L} ]{3,50}$", message = "Código 4: El apellido materno solo debe contener letras y espacios (minimo 3, maximo 50 caracteres)")
+    @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "Código 4: El apellido materno solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String apellidoMaterno;
 
     @NotNull(message = "Código 1: La fecha de nacimiento es obligatoria")
@@ -55,6 +55,7 @@ public class ClienteRequest {
     private String sexo;
 
     @NotBlank(message = "La nacionalidad es obligatoria")
+    @Size(max = 60, message = "La nacionalidad no debe exceder 60 caracteres")
     private String nacionalidad;
 
     @NotBlank(message = "El estado civil es obligatorio")
@@ -66,7 +67,10 @@ public class ClienteRequest {
 
     // ---- Datos de contacto ----
     @NotBlank(message = "El correo es obligatorio")
-    @Email(message = "El correo debe tener un formato valido")
+    @Pattern(
+            regexp = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,15}$",
+            message = "El correo debe tener un formato valido sin espacios"
+    )
     @Size(max = 100, message = "El correo no debe exceder 100 caracteres")
     private String correo;
 
@@ -74,19 +78,28 @@ public class ClienteRequest {
     @Pattern(regexp = "^\\d{10}$", message = "El telefono movil debe contener exactamente 10 digitos")
     private String telefonoMovil;
 
-    @Pattern(regexp = "^\\d{10}$", message = "El telefono alternativo debe contener exactamente 10 digitos")
+    @Pattern(regexp = "^(\\d{10})?$", message = "El telefono alternativo debe contener exactamente 10 digitos")
     private String telefonoAlternativo;
 
     // ---- Informacion laboral ----
     @NotBlank(message = "La ocupacion es obligatoria")
+    @Pattern(
+            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La ocupacion contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+    )
     private String ocupacion;
 
     @NotBlank(message = "La empresa es obligatoria")
+    @Pattern(
+            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La empresa contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+    )
     private String empresa;
 
     @NotNull(message = "Código 1: El ingreso mensual es obligatorio")
     @DecimalMin(value = "0.01", message = "Código 2: El ingreso mensual debe ser mayor a cero")
-    @Digits(integer = 10, fraction = 2, message = "Código 6: Formato de dinero inválido (máximo 2 decimales)")
+    @DecimalMax(value = "99999999.99", message = "Código 2: El ingreso mensual excede el limite permitido")
+    @Digits(integer = 8, fraction = 2, message = "Código 6: Formato de dinero inválido (máximo 2 decimales)")
     private BigDecimal ingresoMensual;
 
     // ---- Domicilio ----
@@ -95,6 +108,9 @@ public class ClienteRequest {
     private DomicilioRequest domicilio;
 
     @NotBlank(message = "El password es obligatorio")
-    @Size(min = 8, message = "El password debe tener al menos 8 caracteres")
+    @Pattern(
+            regexp = "^\\S{8,72}$",
+            message = "El password debe tener entre 8 y 72 caracteres sin espacios en blanco"
+    )
     private String password;
 }

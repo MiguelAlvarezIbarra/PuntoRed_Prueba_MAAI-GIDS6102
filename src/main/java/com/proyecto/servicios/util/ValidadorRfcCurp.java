@@ -85,7 +85,7 @@ public final class ValidadorRfcCurp {
     }
 
     private static String obtenerLetraNombre(String nombre) {
-        String[] nombres = nombre.split(" ");
+        String[] nombres = nombre.trim().split("\\s+");
         String nombreUsar = nombres[0];
         if (nombres.length > 1 && ("JOSE".equals(nombreUsar) || "MARIA".equals(nombreUsar))) {
             nombreUsar = nombres[1];
@@ -97,7 +97,7 @@ public final class ValidadorRfcCurp {
         if (input == null) {
             return "";
         }
-        return input.trim().toUpperCase()
+        return input.trim().replaceAll("\\s+", " ").toUpperCase()
                 .replace("Á", "A")
                 .replace("É", "E")
                 .replace("Í", "I")

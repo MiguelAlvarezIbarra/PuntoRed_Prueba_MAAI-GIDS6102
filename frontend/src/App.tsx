@@ -10,6 +10,47 @@ import { PagosPage } from './pages/PagosPage';
 import { ProductosPage } from './pages/ProductosPage';
 import type { AppSection, CatalogoServicioItem } from './types/api';
 
+class UiErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="container py-5 text-center">
+          <div className="pr-card p-4 mx-auto" style={{ maxWidth: 460 }}>
+            <i className="bi bi-shield-exclamation fs-1 text-warning d-block mb-2" />
+            <h5 className="fw-bold">Se detectó un problema inesperado en pantalla</h5>
+            <p className="small text-body-secondary">
+              Tus datos están seguros. Recarga la vista para continuar operando normalmente.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                this.setState({ hasError: false });
+                window.location.reload();
+              }}
+            >
+              Recargar aplicación
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 interface NavItem {
   id: AppSection;
   label: string;
@@ -234,5 +275,9 @@ const AppShell: React.FC = () => {
 };
 
 export default function App() {
-  return <AppShell />;
+  return (
+    <UiErrorBoundary>
+      <AppShell />
+    </UiErrorBoundary>
+  );
 }

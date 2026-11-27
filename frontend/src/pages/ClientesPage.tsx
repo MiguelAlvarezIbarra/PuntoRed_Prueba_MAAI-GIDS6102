@@ -10,6 +10,11 @@ import type {
   ClienteSearchRequest,
 } from '../types/api';
 import { formatAccountNumber, formatCurrency, formatDateTime } from '../utils/formatters';
+import {
+  sanitizeDigitsOnly,
+  sanitizeNoSpaces,
+  sanitizeSingleSpaceText,
+} from '../utils/inputSanitizers';
 
 interface ClientesPageProps {
   onGoToCuenta: (numeroCuenta: string) => void;
@@ -235,7 +240,8 @@ export const ClientesPage: React.FC<ClientesPageProps> = ({ onGoToCuenta, onGoTo
               className="form-control"
               placeholder="Coincidencia parcial..."
               value={filtros.nombre || ''}
-              onChange={(e) => setFiltros({ ...filtros, nombre: e.target.value })}
+              maxLength={100}
+              onChange={(e) => setFiltros({ ...filtros, nombre: sanitizeSingleSpaceText(e.target.value, 100) })}
             />
           </div>
           <div className="col-sm-6 col-lg-3">
@@ -245,7 +251,13 @@ export const ClientesPage: React.FC<ClientesPageProps> = ({ onGoToCuenta, onGoTo
               className="form-control text-uppercase"
               placeholder="Ej. GODJ900515..."
               value={filtros.rfc || ''}
-              onChange={(e) => setFiltros({ ...filtros, rfc: e.target.value.toUpperCase() })}
+              maxLength={13}
+              onChange={(e) =>
+                setFiltros({
+                  ...filtros,
+                  rfc: sanitizeNoSpaces(e.target.value, 13).toUpperCase().replace(/[^A-ZÑ&0-9]/g, ''),
+                })
+              }
             />
           </div>
           <div className="col-sm-6 col-lg-3">
@@ -255,17 +267,25 @@ export const ClientesPage: React.FC<ClientesPageProps> = ({ onGoToCuenta, onGoTo
               className="form-control text-uppercase"
               placeholder="Ej. GODJ900515..."
               value={filtros.curp || ''}
-              onChange={(e) => setFiltros({ ...filtros, curp: e.target.value.toUpperCase() })}
+              maxLength={18}
+              onChange={(e) =>
+                setFiltros({
+                  ...filtros,
+                  curp: sanitizeNoSpaces(e.target.value, 18).toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                })
+              }
             />
           </div>
           <div className="col-sm-6 col-lg-3">
             <label className="form-label small fw-semibold">Número de Cuenta</label>
             <input
               type="text"
+              inputMode="numeric"
               className="form-control pr-account-number"
               placeholder="18 dígitos o parcial..."
               value={filtros.numeroCuenta || ''}
-              onChange={(e) => setFiltros({ ...filtros, numeroCuenta: e.target.value })}
+              maxLength={18}
+              onChange={(e) => setFiltros({ ...filtros, numeroCuenta: sanitizeDigitsOnly(e.target.value, 18) })}
             />
           </div>
           <div className="col-sm-6 col-lg-3">
@@ -275,7 +295,8 @@ export const ClientesPage: React.FC<ClientesPageProps> = ({ onGoToCuenta, onGoTo
               className="form-control"
               placeholder="correo@dominio.com"
               value={filtros.correo || ''}
-              onChange={(e) => setFiltros({ ...filtros, correo: e.target.value })}
+              maxLength={100}
+              onChange={(e) => setFiltros({ ...filtros, correo: sanitizeNoSpaces(e.target.value, 100) })}
             />
           </div>
           <div className="col-sm-6 col-lg-2">
@@ -600,7 +621,8 @@ export const ClientesPage: React.FC<ClientesPageProps> = ({ onGoToCuenta, onGoTo
                   className="form-control"
                   placeholder="Ej. Solicitud del titular"
                   value={bajaMotivo}
-                  onChange={(e) => setBajaMotivo(e.target.value)}
+                  maxLength={150}
+                  onChange={(e) => setBajaMotivo(sanitizeSingleSpaceText(e.target.value, 150))}
                 />
               </div>
               <div className="modal-footer border-top">

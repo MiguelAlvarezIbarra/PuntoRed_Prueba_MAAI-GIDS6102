@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../services/biometric_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
@@ -118,6 +120,14 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
+  static final RegExp _emailStrictRe = RegExp(
+    r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,15}$',
+  );
+  static final RegExp _pwdNoSpacesRe = RegExp(r'^\S{8,72}$');
+
+  String _cleanSpaces(String raw) =>
+      raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+
   Future<void> _submitLogin() async {
     if (!(_loginFormKey.currentState?.validate() ?? false)) return;
     setState(() {
@@ -127,8 +137,8 @@ class _AuthScreenState extends State<AuthScreen> {
     });
     try {
       await widget.appState.login(
-        _loginEmailCtrl.text.trim(),
-        _loginPwdCtrl.text,
+        _loginEmailCtrl.text.trim().toLowerCase(),
+        _loginPwdCtrl.text.trim(),
         enableBiometric2fa:
             widget.appState.biometricAvailable ? _useBiometric2fa : false,
       );
@@ -201,33 +211,33 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     final payload = <String, dynamic>{
-      'nombre': _nombreCtrl.text.trim(),
-      if (_segundoNombreCtrl.text.trim().isNotEmpty)
-        'segundoNombre': _segundoNombreCtrl.text.trim(),
-      'apellidoPaterno': _paternoCtrl.text.trim(),
-      'apellidoMaterno': _maternoCtrl.text.trim(),
+      'nombre': _cleanSpaces(_nombreCtrl.text),
+      if (_cleanSpaces(_segundoNombreCtrl.text).isNotEmpty)
+        'segundoNombre': _cleanSpaces(_segundoNombreCtrl.text),
+      'apellidoPaterno': _cleanSpaces(_paternoCtrl.text),
+      'apellidoMaterno': _cleanSpaces(_maternoCtrl.text),
       'fechaNacimiento': _fechaNacCtrl.text.trim(),
       'curp': _curpCtrl.text.trim().toUpperCase(),
       'rfc': _rfcCtrl.text.trim().toUpperCase(),
       'sexo': _sexo,
       'nacionalidad': _nacionalidad,
       'estadoCivil': _estadoCivil,
-      'correo': _regCorreoCtrl.text.trim(),
+      'correo': _regCorreoCtrl.text.trim().toLowerCase(),
       'telefonoMovil': _telMovilCtrl.text.trim(),
       if (_telAltCtrl.text.trim().isNotEmpty)
         'telefonoAlternativo': _telAltCtrl.text.trim(),
-      'ocupacion': _ocupacionCtrl.text.trim(),
-      'empresa': _empresaCtrl.text.trim(),
+      'ocupacion': _cleanSpaces(_ocupacionCtrl.text),
+      'empresa': _cleanSpaces(_empresaCtrl.text),
       'ingresoMensual': double.tryParse(_ingresoCtrl.text.trim()) ?? 0.0,
-      'password': _regPwdCtrl.text,
+      'password': _regPwdCtrl.text.trim(),
       'domicilio': {
-        'calle': _calleCtrl.text.trim(),
-        'numeroExterior': _numExtCtrl.text.trim(),
-        if (_numIntCtrl.text.trim().isNotEmpty)
-          'numeroInterior': _numIntCtrl.text.trim(),
-        'colonia': _coloniaCtrl.text.trim(),
-        'municipio': _municipioCtrl.text.trim(),
-        'estado': _estadoCtrl.text.trim(),
+        'calle': _cleanSpaces(_calleCtrl.text),
+        'numeroExterior': _cleanSpaces(_numExtCtrl.text),
+        if (_cleanSpaces(_numIntCtrl.text).isNotEmpty)
+          'numeroInterior': _cleanSpaces(_numIntCtrl.text),
+        'colonia': _cleanSpaces(_coloniaCtrl.text),
+        'municipio': _cleanSpaces(_municipioCtrl.text),
+        'estado': _cleanSpaces(_estadoCtrl.text),
         'codigoPostal': _cpCtrl.text.trim(),
         'pais': _pais,
       },
@@ -563,13 +573,16 @@ class _AuthScreenState extends State<AuthScreen> {
             key: const ValueKey('loginEmailField'),
             controller: _loginEmailCtrl,
             keyboardType: TextInputType.emailAddress,
+            inputFormatters: [
+              NoWhitespaceFormatter(maxLength: 100),
+            ],
             decoration: const InputDecoration(
               labelText: 'Correo electrónico',
               prefixIcon: Icon(Icons.email_outlined),
               border: OutlineInputBorder(),
             ),
             validator: (v) {
-              if (v == null || v.trim().isEmpty || !v.contains('@')) {
+              if (v == null || !_emailStrictRe.hasMatch(v.trim())) {
                 return 'Ingresa un correo electrónico válido';
               }
               return null;
@@ -580,6 +593,9 @@ class _AuthScreenState extends State<AuthScreen> {
             key: const ValueKey('loginPasswordField'),
             controller: _loginPwdCtrl,
             obscureText: _obscureLoginPwd,
+            inputFormatters: [
+              SingleSpaceTextFormatter(maxLength: 72),
+            ],
             decoration: InputDecoration(
               labelText: 'Contraseña',
               prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -595,7 +611,7 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             validator: (v) {
-              if (v == null || v.isEmpty) return 'Ingresa tu contraseña';
+              if (v == null || v.trim().isEmpty) return 'Ingresa tu contraseña';
               return null;
             },
           ),
@@ -682,12 +698,33 @@ class _AuthScreenState extends State<AuthScreen> {
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 14),
-          _field(_nombreCtrl, 'Nombre(s) *', validator: _minLenValidator('Nombre', 3)),
-          _field(_segundoNombreCtrl, 'Segundo nombre (opcional)'),
-          _field(_paternoCtrl, 'Apellido paterno *',
-              validator: _minLenValidator('Apellido paterno', 3)),
-          _field(_maternoCtrl, 'Apellido materno *',
-              validator: _minLenValidator('Apellido materno', 3)),
+          _field(
+            _nombreCtrl,
+            'Nombre(s) *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+            validator: _minLenValidator('Nombre', 3),
+          ),
+          _field(
+            _segundoNombreCtrl,
+            'Segundo nombre (opcional)',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+          ),
+          _field(
+            _paternoCtrl,
+            'Apellido paterno *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+            validator: _minLenValidator('Apellido paterno', 3),
+          ),
+          _field(
+            _maternoCtrl,
+            'Apellido materno *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+            validator: _minLenValidator('Apellido materno', 3),
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: TextFormField(
@@ -719,17 +756,33 @@ class _AuthScreenState extends State<AuthScreen> {
             _curpCtrl,
             'CURP (18 caracteres) *',
             caps: TextCapitalization.characters,
-            validator: (v) => (v == null || v.trim().length != 18)
-                ? 'La CURP debe tener 18 caracteres'
-                : null,
+            inputFormatters: [
+              NoWhitespaceFormatter(
+                maxLength: 18,
+                uppercase: true,
+                denyPattern: RegExp(r'[^A-Z0-9]'),
+              ),
+            ],
+            validator: (v) =>
+                (v == null || !RegExp(r'^[A-Z0-9]{18}$').hasMatch(v.trim().toUpperCase()))
+                    ? 'La CURP debe tener 18 caracteres alfanuméricos'
+                    : null,
           ),
           _field(
             _rfcCtrl,
             'RFC (12 o 13 caracteres) *',
             caps: TextCapitalization.characters,
-            validator: (v) => (v == null || v.trim().length < 12 || v.trim().length > 13)
-                ? 'El RFC debe tener 12 o 13 caracteres'
-                : null,
+            inputFormatters: [
+              NoWhitespaceFormatter(
+                maxLength: 13,
+                uppercase: true,
+                denyPattern: RegExp(r'[^A-Z0-9Ñ&]'),
+              ),
+            ],
+            validator: (v) =>
+                (v == null || !RegExp(r'^[A-Z0-9Ñ&]{12,13}$').hasMatch(v.trim().toUpperCase()))
+                    ? 'El RFC debe tener 12 o 13 caracteres válidos'
+                    : null,
           ),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -789,29 +842,64 @@ class _AuthScreenState extends State<AuthScreen> {
             _regCorreoCtrl,
             'Correo electrónico *',
             keyboard: TextInputType.emailAddress,
-            validator: (v) =>
-                (v == null || !v.contains('@')) ? 'Correo electrónico inválido' : null,
+            inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
+            validator: (v) => (v == null || !_emailStrictRe.hasMatch(v.trim()))
+                ? 'Correo electrónico inválido (sin espacios)'
+                : null,
           ),
           _field(
             _telMovilCtrl,
             'Teléfono móvil (10 dígitos) *',
             keyboard: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(10),
+            ],
             validator: (v) =>
                 (v == null || !RegExp(r'^\d{10}$').hasMatch(v.trim()))
-                    ? 'Debe contener 10 dígitos'
+                    ? 'Debe contener 10 dígitos numéricos'
                     : null,
           ),
-          _field(_telAltCtrl, 'Teléfono alternativo (10 dígitos, opcional)',
-              keyboard: TextInputType.phone),
-          _field(_ocupacionCtrl, 'Ocupación *', validator: _requiredValidator('Ocupación')),
-          _field(_empresaCtrl, 'Empresa *', validator: _requiredValidator('Empresa')),
+          _field(
+            _telAltCtrl,
+            'Teléfono alternativo (10 dígitos, opcional)',
+            keyboard: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(10),
+            ],
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) return null;
+              if (!RegExp(r'^\d{10}$').hasMatch(v.trim())) {
+                return 'Debe contener exactamente 10 dígitos';
+              }
+              return null;
+            },
+          ),
+          _field(
+            _ocupacionCtrl,
+            'Ocupación *',
+            caps: TextCapitalization.sentences,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+            validator: _requiredValidator('Ocupación'),
+          ),
+          _field(
+            _empresaCtrl,
+            'Empresa *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+            validator: _requiredValidator('Empresa'),
+          ),
           _field(
             _ingresoCtrl,
             'Ingreso mensual (MXN) *',
             keyboard: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [DecimalInputFormatter(maxIntegerDigits: 8, maxDecimalDigits: 2)],
             validator: (v) {
               final d = double.tryParse(v?.trim() ?? '');
-              if (d == null || d <= 0) return 'Ingresa un monto mayor a 0';
+              if (d == null || d <= 0 || d > 10000000) {
+                return 'Ingresa un monto válido (1 a 10,000,000)';
+              }
               return null;
             },
           ),
@@ -820,8 +908,9 @@ class _AuthScreenState extends State<AuthScreen> {
             child: TextFormField(
               controller: _regPwdCtrl,
               obscureText: _obscureRegPwd,
+              inputFormatters: [NoWhitespaceFormatter(maxLength: 72)],
               decoration: InputDecoration(
-                labelText: 'Contraseña (mín. 8 caracteres) *',
+                labelText: 'Contraseña (8 a 72 caracteres, sin espacios) *',
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   onPressed: () => setState(() => _obscureRegPwd = !_obscureRegPwd),
@@ -830,8 +919,9 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
               ),
-              validator: (v) =>
-                  (v == null || v.length < 8) ? 'Debe tener al menos 8 caracteres' : null,
+              validator: (v) => (v == null || !_pwdNoSpacesRe.hasMatch(v))
+                  ? 'Debe tener de 8 a 72 caracteres sin espacios'
+                  : null,
             ),
           ),
           Text(
@@ -839,18 +929,53 @@ class _AuthScreenState extends State<AuthScreen> {
             style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          _field(_calleCtrl, 'Calle *', validator: _requiredValidator('Calle')),
-          _field(_numExtCtrl, 'Número exterior *',
-              validator: _requiredValidator('Número exterior')),
-          _field(_numIntCtrl, 'Número interior (opcional)'),
-          _field(_coloniaCtrl, 'Colonia *', validator: _requiredValidator('Colonia')),
-          _field(_municipioCtrl, 'Municipio / Alcaldía *',
-              validator: _requiredValidator('Municipio')),
-          _field(_estadoCtrl, 'Estado *', validator: _requiredValidator('Estado')),
+          _field(
+            _calleCtrl,
+            'Calle *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+            validator: _requiredValidator('Calle'),
+          ),
+          _field(
+            _numExtCtrl,
+            'Número exterior *',
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 20)],
+            validator: _requiredValidator('Número exterior'),
+          ),
+          _field(
+            _numIntCtrl,
+            'Número interior (opcional)',
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 20)],
+          ),
+          _field(
+            _coloniaCtrl,
+            'Colonia *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+            validator: _requiredValidator('Colonia'),
+          ),
+          _field(
+            _municipioCtrl,
+            'Municipio / Alcaldía *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+            validator: _requiredValidator('Municipio'),
+          ),
+          _field(
+            _estadoCtrl,
+            'Estado *',
+            caps: TextCapitalization.words,
+            inputFormatters: [SingleSpaceTextFormatter(maxLength: 60)],
+            validator: _requiredValidator('Estado'),
+          ),
           _field(
             _cpCtrl,
             'Código Postal (5 dígitos) *',
             keyboard: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(5),
+            ],
             validator: (v) =>
                 (v == null || !RegExp(r'^\d{5}$').hasMatch(v.trim()))
                     ? 'Código postal de 5 dígitos requerido'
@@ -895,6 +1020,7 @@ class _AuthScreenState extends State<AuthScreen> {
     String label, {
     TextInputType? keyboard,
     TextCapitalization caps = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
   }) {
     return Padding(
@@ -903,6 +1029,7 @@ class _AuthScreenState extends State<AuthScreen> {
         controller: ctrl,
         keyboardType: keyboard,
         textCapitalization: caps,
+        inputFormatters: inputFormatters,
         decoration: InputDecoration(
           labelText: label,
           border: const OutlineInputBorder(),
@@ -918,7 +1045,7 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   String? Function(String?) _minLenValidator(String field, int min) {
-    return (v) => (v == null || v.trim().length < min)
+    return (v) => (v == null || _cleanSpaces(v).length < min)
         ? '$field requiere al menos $min caracteres'
         : null;
   }

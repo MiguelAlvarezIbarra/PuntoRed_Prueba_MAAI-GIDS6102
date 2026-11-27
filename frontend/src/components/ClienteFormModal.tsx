@@ -7,6 +7,14 @@ import type {
   ClienteRequest,
 } from '../types/api';
 import { calcularPrefijoRfcCurp, esMayorDeEdad } from '../utils/formatters';
+import {
+  isStrictEmail,
+  sanitizeDecimalInput,
+  sanitizeDigitsOnly,
+  sanitizeNameInput,
+  sanitizeNoSpaces,
+  sanitizeSingleSpaceText,
+} from '../utils/inputSanitizers';
 
 export type ClienteFormMode = 'public-register' | 'admin-create' | 'edit';
 
@@ -80,14 +88,78 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
     e.preventDefault();
     setLocalError('');
 
+    const nomClean = nombre.trim();
+    const segClean = segundoNombre.trim();
+    const patClean = apellidoPaterno.trim();
+    const matClean = apellidoMaterno.trim();
+    const correoClean = sanitizeNoSpaces(correo, 100);
+    const curpClean = sanitizeNoSpaces(curp, 18).toUpperCase();
+    const rfcClean = sanitizeNoSpaces(rfc, 13).toUpperCase();
+
+    if (nomClean.length < 3 || patClean.length < 3 || matClean.length < 3) {
+      setLocalError('Nombre y apellidos requieren al menos 3 letras y máximo un espacio entre palabras.');
+      return;
+    }
+
     if (!isEdit && !esMayorDeEdad(fechaNacimiento)) {
       setLocalError('El cliente debe ser mayor de edad (18 años o más).');
       return;
     }
 
+    if (!isStrictEmail(correoClean)) {
+      setLocalError('Ingresa un correo electrónico válido sin espacios.');
+      return;
+    }
+
+    if (!isEdit && !/^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/.test(curpClean)) {
+      setLocalError('La CURP debe tener los 18 caracteres del formato oficial.');
+      return;
+    }
+
+    if (!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{2,3}$/.test(rfcClean)) {
+      setLocalError('El RFC debe tener 12 o 13 caracteres válidos.');
+      return;
+    }
+
+    if (!/^\d{10}$/.test(telefonoMovil)) {
+      setLocalError('El teléfono móvil debe tener exactamente 10 dígitos.');
+      return;
+    }
+
+    if (telefonoAlternativo && !/^\d{10}$/.test(telefonoAlternativo)) {
+      setLocalError('El teléfono alternativo debe tener 10 dígitos.');
+      return;
+    }
+
+    if (!/^\d{5}$/.test(codigoPostal)) {
+      setLocalError('El código postal debe tener exactamente 5 dígitos.');
+      return;
+    }
+
+    if (!isEdit && (password.length < 8 || password.length > 72 || /\s/.test(password))) {
+      setLocalError('La contraseña debe tener entre 8 y 72 caracteres sin espacios en blanco.');
+      return;
+    }
+
     const ingresoNum = Number.parseFloat(ingresoMensual);
-    if (Number.isNaN(ingresoNum) || ingresoNum <= 0) {
-      setLocalError('El ingreso mensual debe ser mayor a cero.');
+    if (!Number.isFinite(ingresoNum) || ingresoNum <= 0 || ingresoNum > 99999999.99) {
+      setLocalError('El ingreso mensual debe ser mayor a cero y menor a $100,000,000.');
+      return;
+    }
+
+    if (!ocupacion.trim() || ocupacion.trim().length < 2 || !empresa.trim() || empresa.trim().length < 2) {
+      setLocalError('Ocupación y empresa requieren al menos 2 caracteres válidos.');
+      return;
+    }
+
+    if (
+      calle.trim().length < 2 ||
+      !numeroExterior.trim() ||
+      colonia.trim().length < 2 ||
+      municipio.trim().length < 2 ||
+      estado.trim().length < 2
+    ) {
+      setLocalError('Completa todos los campos obligatorios del domicilio sin dejar espacios vacíos.');
       return;
     }
 
@@ -104,17 +176,17 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
 
     if (isEdit && onSubmitUpdate) {
       const payload: ClienteActualizaRequest = {
-        rfc: rfc.trim().toUpperCase(),
-        nombre: nombre.trim(),
-        ...(segundoNombre.trim() ? { segundoNombre: segundoNombre.trim() } : {}),
-        apellidoPaterno: apellidoPaterno.trim(),
-        apellidoMaterno: apellidoMaterno.trim(),
+        rfc: rfcClean,
+        nombre: nomClean,
+        ...(segClean ? { segundoNombre: segClean } : {}),
+        apellidoPaterno: patClean,
+        apellidoMaterno: matClean,
         sexo,
         nacionalidad,
         estadoCivil,
-        correo: correo.trim(),
-        telefonoMovil: telefonoMovil.trim(),
-        ...(telefonoAlternativo.trim() ? { telefonoAlternativo: telefonoAlternativo.trim() } : {}),
+        correo: correoClean,
+        telefonoMovil,
+        ...(telefonoAlternativo ? { telefonoAlternativo } : {}),
         ocupacion: ocupacion.trim(),
         empresa: empresa.trim(),
         ingresoMensual: Number(ingresoNum.toFixed(2)),
@@ -125,19 +197,19 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
     }
 
     const basePayload: ClienteRequest = {
-      nombre: nombre.trim(),
-      ...(segundoNombre.trim() ? { segundoNombre: segundoNombre.trim() } : {}),
-      apellidoPaterno: apellidoPaterno.trim(),
-      apellidoMaterno: apellidoMaterno.trim(),
+      nombre: nomClean,
+      ...(segClean ? { segundoNombre: segClean } : {}),
+      apellidoPaterno: patClean,
+      apellidoMaterno: matClean,
       fechaNacimiento,
-      curp: curp.trim().toUpperCase(),
-      rfc: rfc.trim().toUpperCase(),
+      curp: curpClean,
+      rfc: rfcClean,
       sexo,
       nacionalidad,
       estadoCivil,
-      correo: correo.trim(),
-      telefonoMovil: telefonoMovil.trim(),
-      ...(telefonoAlternativo.trim() ? { telefonoAlternativo: telefonoAlternativo.trim() } : {}),
+      correo: correoClean,
+      telefonoMovil,
+      ...(telefonoAlternativo ? { telefonoAlternativo } : {}),
       ocupacion: ocupacion.trim(),
       empresa: empresa.trim(),
       ingresoMensual: Number(ingresoNum.toFixed(2)),
@@ -202,7 +274,8 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
+                  onChange={(e) => setNombre(sanitizeNameInput(e.target.value, 50))}
+                  onBlur={() => setNombre((v) => v.trim())}
                   minLength={3}
                   maxLength={50}
                   required
@@ -214,7 +287,8 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={segundoNombre}
-                  onChange={(e) => setSegundoNombre(e.target.value)}
+                  onChange={(e) => setSegundoNombre(sanitizeNameInput(e.target.value, 50))}
+                  onBlur={() => setSegundoNombre((v) => v.trim())}
                   maxLength={50}
                 />
               </div>
@@ -224,7 +298,8 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={apellidoPaterno}
-                  onChange={(e) => setApellidoPaterno(e.target.value)}
+                  onChange={(e) => setApellidoPaterno(sanitizeNameInput(e.target.value, 50))}
+                  onBlur={() => setApellidoPaterno((v) => v.trim())}
                   minLength={3}
                   maxLength={50}
                   required
@@ -236,7 +311,8 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={apellidoMaterno}
-                  onChange={(e) => setApellidoMaterno(e.target.value)}
+                  onChange={(e) => setApellidoMaterno(sanitizeNameInput(e.target.value, 50))}
+                  onBlur={() => setApellidoMaterno((v) => v.trim())}
                   minLength={3}
                   maxLength={50}
                   required
@@ -263,7 +339,13 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                     type="text"
                     className="form-control text-uppercase pr-account-number"
                     value={curp}
-                    onChange={(e) => setCurp(e.target.value.toUpperCase())}
+                    onChange={(e) =>
+                      setCurp(
+                        sanitizeNoSpaces(e.target.value, 18)
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, ''),
+                      )
+                    }
                     minLength={18}
                     maxLength={18}
                     placeholder="AAAA000000HDFRRR01"
@@ -278,7 +360,13 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control text-uppercase pr-account-number"
                   value={rfc}
-                  onChange={(e) => setRfc(e.target.value.toUpperCase())}
+                  onChange={(e) =>
+                    setRfc(
+                      sanitizeNoSpaces(e.target.value, 13)
+                        .toUpperCase()
+                        .replace(/[^A-ZÑ&0-9]/g, ''),
+                    )
+                  }
                   minLength={12}
                   maxLength={13}
                   readOnly={isEdit}
@@ -355,7 +443,7 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="email"
                   className="form-control"
                   value={correo}
-                  onChange={(e) => setCorreo(e.target.value)}
+                  onChange={(e) => setCorreo(sanitizeNoSpaces(e.target.value, 100))}
                   maxLength={100}
                   required
                 />
@@ -364,10 +452,12 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                 <label className="form-label small fw-semibold">Tel. Móvil (10) *</label>
                 <input
                   type="tel"
+                  inputMode="numeric"
                   className="form-control"
                   value={telefonoMovil}
-                  onChange={(e) => setTelefonoMovil(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  onChange={(e) => setTelefonoMovil(sanitizeDigitsOnly(e.target.value, 10))}
                   pattern="\d{10}"
+                  maxLength={10}
                   required
                 />
               </div>
@@ -375,12 +465,12 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                 <label className="form-label small fw-semibold">Tel. Alternativo</label>
                 <input
                   type="tel"
+                  inputMode="numeric"
                   className="form-control"
                   value={telefonoAlternativo}
-                  onChange={(e) =>
-                    setTelefonoAlternativo(e.target.value.replace(/\D/g, '').slice(0, 10))
-                  }
+                  onChange={(e) => setTelefonoAlternativo(sanitizeDigitsOnly(e.target.value, 10))}
                   pattern="\d{10}"
+                  maxLength={10}
                 />
               </div>
               <div className="col-md-4">
@@ -389,7 +479,10 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={ocupacion}
-                  onChange={(e) => setOcupacion(e.target.value)}
+                  onChange={(e) => setOcupacion(sanitizeSingleSpaceText(e.target.value, 80))}
+                  onBlur={() => setOcupacion((v) => v.trim())}
+                  minLength={2}
+                  maxLength={80}
                   required
                 />
               </div>
@@ -399,33 +492,37 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={empresa}
-                  onChange={(e) => setEmpresa(e.target.value)}
+                  onChange={(e) => setEmpresa(sanitizeSingleSpaceText(e.target.value, 80))}
+                  onBlur={() => setEmpresa((v) => v.trim())}
+                  minLength={2}
+                  maxLength={80}
                   required
                 />
               </div>
               <div className="col-md-4">
                 <label className="form-label small fw-semibold">Ingreso Mensual (MXN) *</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="form-control"
                   value={ingresoMensual}
-                  onChange={(e) => setIngresoMensual(e.target.value)}
+                  onChange={(e) => setIngresoMensual(sanitizeDecimalInput(e.target.value, 8, 2))}
+                  placeholder="15000.00"
                   required
                 />
               </div>
               {!isEdit && (
                 <div className="col-md-4">
                   <label className="form-label small fw-semibold">
-                    Contraseña (mín. 8 caracteres) *
+                    Contraseña (8-72 chars, sin espacios) *
                   </label>
                   <input
                     type="password"
                     className="form-control"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(sanitizeNoSpaces(e.target.value, 72))}
                     minLength={8}
+                    maxLength={72}
                     required
                   />
                 </div>
@@ -443,7 +540,10 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={calle}
-                  onChange={(e) => setCalle(e.target.value)}
+                  onChange={(e) => setCalle(sanitizeSingleSpaceText(e.target.value, 100))}
+                  onBlur={() => setCalle((v) => v.trim())}
+                  minLength={2}
+                  maxLength={100}
                   required
                 />
               </div>
@@ -453,7 +553,9 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={numeroExterior}
-                  onChange={(e) => setNumeroExterior(e.target.value)}
+                  onChange={(e) => setNumeroExterior(sanitizeSingleSpaceText(e.target.value, 20))}
+                  onBlur={() => setNumeroExterior((v) => v.trim())}
+                  maxLength={20}
                   required
                 />
               </div>
@@ -463,7 +565,9 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={numeroInterior}
-                  onChange={(e) => setNumeroInterior(e.target.value)}
+                  onChange={(e) => setNumeroInterior(sanitizeSingleSpaceText(e.target.value, 20))}
+                  onBlur={() => setNumeroInterior((v) => v.trim())}
+                  maxLength={20}
                 />
               </div>
               <div className="col-md-4">
@@ -472,7 +576,10 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={colonia}
-                  onChange={(e) => setColonia(e.target.value)}
+                  onChange={(e) => setColonia(sanitizeSingleSpaceText(e.target.value, 100))}
+                  onBlur={() => setColonia((v) => v.trim())}
+                  minLength={2}
+                  maxLength={100}
                   required
                 />
               </div>
@@ -482,7 +589,10 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={municipio}
-                  onChange={(e) => setMunicipio(e.target.value)}
+                  onChange={(e) => setMunicipio(sanitizeSingleSpaceText(e.target.value, 80))}
+                  onBlur={() => setMunicipio((v) => v.trim())}
+                  minLength={2}
+                  maxLength={80}
                   required
                 />
               </div>
@@ -492,7 +602,10 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   type="text"
                   className="form-control"
                   value={estado}
-                  onChange={(e) => setEstado(e.target.value)}
+                  onChange={(e) => setEstado(sanitizeSingleSpaceText(e.target.value, 80))}
+                  onBlur={() => setEstado((v) => v.trim())}
+                  minLength={2}
+                  maxLength={80}
                   required
                 />
               </div>
@@ -500,10 +613,12 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                 <label className="form-label small fw-semibold">Código Postal (5) *</label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   className="form-control"
                   value={codigoPostal}
-                  onChange={(e) => setCodigoPostal(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                  onChange={(e) => setCodigoPostal(sanitizeDigitsOnly(e.target.value, 5))}
                   pattern="\d{5}"
+                  maxLength={5}
                   required
                 />
               </div>

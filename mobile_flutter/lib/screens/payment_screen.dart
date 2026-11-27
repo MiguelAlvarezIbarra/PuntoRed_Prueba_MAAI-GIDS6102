@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/formatters.dart';
+import '../core/input_formatters.dart';
 import '../models/api_models.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
@@ -162,6 +163,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
+  bool get _esRecaudoServicio {
+    final srv = _servicioSeleccionado;
+    return srv != null &&
+        (srv.tipoOperacion == 'RECAUDO' || srv.tipoOperacion == 'RECAUDO_V2');
+  }
+
+  int get _maxRefLen => _esRecaudoServicio ? 30 : 10;
+
   bool get _isPrecioFijoServicio {
     final srv = _servicioSeleccionado;
     return srv != null &&
@@ -174,13 +183,28 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Future<void> _validarReferencia() async {
     final srv = _servicioSeleccionado;
-    final ref1 = _ref1Ctrl.text.trim();
+    final ref1 = _ref1Ctrl.text.replaceAll(RegExp(r'\D'), '');
+    if (ref1 != _ref1Ctrl.text) {
+      _ref1Ctrl.text = ref1;
+    }
     if (srv == null) {
       setState(() => _error = 'Selecciona primero un servicio del catálogo.');
       return;
     }
     if (ref1.isEmpty) {
-      setState(() => _error = 'Ingresa la referencia o línea a validar antes de pagar.');
+      setState(() => _error = 'Ingresa la referencia o línea numérica antes de validar.');
+      return;
+    }
+    if (!_esRecaudoServicio &&
+        (!RegExp(r'^\d{10}$').hasMatch(ref1) || RegExp(r'^0+$').hasMatch(ref1))) {
+      setState(() => _error =
+          'El número celular o línea debe tener exactamente 10 dígitos numéricos válidos.');
+      return;
+    }
+    if (_esRecaudoServicio &&
+        (!RegExp(r'^\d{8,30}$').hasMatch(ref1) || RegExp(r'^0+$').hasMatch(ref1))) {
+      setState(() => _error =
+          'La referencia debe tener entre 8 y 30 dígitos numéricos (sin letras ni espacios).');
       return;
     }
     setState(() {
@@ -253,7 +277,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final bioStatus = widget.appState.biometricStatus;
     final permitirRespaldo = widget.appState.usarRespaldoSimulado;
     bool useBiometrics = bioReady;
-    bool simulateSuccess = false;
     final pinCtrl = TextEditingController();
     bool confirmedCheck = false;
     bool sendingPin = false;
@@ -310,64 +333,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   _summaryRow('Importe a pagar', AppFormatters.formatCurrency(monto)),
                   _summaryRow('Nuevo saldo estimado',
                       AppFormatters.formatCurrency(cuenta.saldo - monto)),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Modo de operación',
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .labelLarge
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    key: const ValueKey('paymentSimulationToggle'),
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    segments: [
-                      ButtonSegment<bool>(
-                        value: false,
-                        icon: const Icon(Icons.cloud_done_outlined, size: 18),
-                        label: Text(
-                          permitirRespaldo ? 'Real' : 'Solo API Real',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (permitirRespaldo)
-                        const ButtonSegment<bool>(
-                          value: true,
-                          icon: Icon(Icons.science_rounded, size: 18),
-                          label: Text(
-                            'Simulación',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    selected: <bool>{permitirRespaldo && simulateSuccess},
-                    onSelectionChanged: busy || !permitirRespaldo
-                        ? null
-                        : (sel) {
-                            setModalState(() {
-                              simulateSuccess = sel.first;
-                              dialogError = null;
-                            });
-                          },
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    !permitirRespaldo
-                        ? 'Switch en Solo API Real: enviará directo a sendTx.do de GestoPago sin respaldo simulado.'
-                        : simulateSuccess
-                            ? 'Modo simulación transparente: valida referencia, 2FA y saldo, genera ticket exitoso sin enviar cobro al proveedor real.'
-                            : 'Intenta GestoPago oficial; si la IP está bloqueada o el proveedor falla, usa respaldo simulado automáticamente.',
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
+                  _summaryRow(
+                    'Modo (Switch)',
+                    permitirRespaldo
+                        ? 'Oficial + Respaldo IP'
+                        : 'Solo API Real (GestoPago)',
                   ),
                   const SizedBox(height: 14),
                   Text(
@@ -536,6 +506,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       key: const ValueKey('paymentPinField'),
                       controller: pinCtrl,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(6),
+                      ],
                       maxLength: 6,
                       decoration: const InputDecoration(
                         labelText: 'PIN de seguridad 2FA (6 dígitos)',
@@ -600,7 +574,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop(<String, String>{
                                 'method': 'BIOMETRIA_MOVIL',
-                                'simular': simulateSuccess ? 'true' : 'false',
                               });
                             }
                           } on BiometricAuthException catch (e) {
@@ -628,7 +601,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         Navigator.of(ctx).pop(<String, String>{
                           'method': 'PIN_CORREO',
                           'pin': pin,
-                          'simular': simulateSuccess ? 'true' : 'false',
                         });
                       },
                 icon: verifyingBio
@@ -655,7 +627,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
       await _ejecutarPago(
         metodo2fa: confirmedPayload['method'] ?? 'PIN_CORREO',
         pin2fa: confirmedPayload['pin'],
-        simularPago: confirmedPayload['simular'] == 'true',
       );
     }
   }
@@ -663,13 +634,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _ejecutarPago({
     required String metodo2fa,
     String? pin2fa,
-    bool simularPago = false,
   }) async {
-    final cuenta = _cuentaSeleccionada!;
-    final srv = _servicioSeleccionado!;
-    final val = _validacion!;
+    final cuenta = _cuentaSeleccionada;
+    final srv = _servicioSeleccionado;
+    final val = _validacion;
+    final monto = double.tryParse(_montoCtrl.text.trim().replaceAll(',', '.'));
+    if (cuenta == null || srv == null || val == null || monto == null || monto < 1) {
+      if (mounted) {
+        setState(() => _error = 'Verifica los datos del servicio, referencia y monto antes de pagar.');
+      }
+      return;
+    }
     final aval = val.camposAdicionalesAval ?? {};
-    final monto = double.parse(_montoCtrl.text.trim());
 
     setState(() {
       _procesando = true;
@@ -709,7 +685,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
       if (aval['additionalCompanyCode'] != null)
         'additionalCompanyCode': aval['additionalCompanyCode'],
       'confirmacionExplicita': true,
-      if (simularPago) 'simularPago': true,
       'usarRespaldoSimulado': widget.appState.usarRespaldoSimulado,
     };
 
@@ -830,8 +805,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
             logoUrl: tx.logoUrl,
             referencia1: tx.referencia1,
             monto: tx.monto,
-            saldoAnterior: _resultadoPago!.saldoAnterior,
-            saldoNuevo: _resultadoPago!.saldoNuevo,
+            saldoAnterior: _resultadoPago?.saldoAnterior ?? tx.monto,
+            saldoNuevo: _resultadoPago?.saldoNuevo ?? tx.monto,
             ticket: tx.ticket,
             fechaRegistro: tx.fechaRegistro,
           );
@@ -912,8 +887,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           ))
                       .toList(),
                   onChanged: (val) {
+                    final matched = _cuentas.where((c) => c.numeroCuenta == val);
+                    if (matched.isEmpty) return;
                     setState(() {
-                      _cuentaSeleccionada = _cuentas.firstWhere((c) => c.numeroCuenta == val);
+                      _cuentaSeleccionada = matched.first;
                     });
                   },
                 ),
@@ -978,13 +955,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 TextField(
                   key: const ValueKey('payReferenceField'),
                   controller: _ref1Ctrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(_maxRefLen),
+                  ],
                   onChanged: (_) => _invalidateReferenceValidation(),
                   decoration: InputDecoration(
                     labelText: _servicioSeleccionado?.etiquetaReferencia1 ??
-                        (_servicioSeleccionado?.tipoOperacion == 'RECARGA' ||
-                                _servicioSeleccionado?.tipoOperacion == 'PAQUETE'
-                            ? 'Número celular (10 dígitos)'
-                            : 'Referencia o número de contrato'),
+                        (_esRecaudoServicio
+                            ? 'Referencia numérica (8 a 30 dígitos)'
+                            : 'Número celular (10 dígitos)'),
+                    hintText: _esRecaudoServicio ? 'Solo dígitos numéricos' : 'Ej. 5512345678',
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -993,6 +975,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _ref2Ctrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(30),
+                    ],
                     onChanged: (_) => _invalidateReferenceValidation(),
                     decoration: InputDecoration(
                       labelText:
@@ -1005,6 +992,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _iacCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(20),
+                    ],
                     onChanged: (_) => _invalidateReferenceValidation(),
                     decoration: const InputDecoration(
                       labelText: 'Código IAC / Barra (opcional)',
@@ -1121,8 +1113,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             ))
                         .toList(),
                     onChanged: (val) {
-                      final op = _validacion!.opciones
-                          .firstWhere((o) => (o.codigoRegistro ?? '') == val);
+                      final matched = _validacion!.opciones
+                          .where((o) => (o.codigoRegistro ?? '') == val);
+                      if (matched.isEmpty) return;
+                      final op = matched.first;
                       setState(() {
                         _opcionSeleccionada = op;
                         if (op.monto != null) {
@@ -1139,6 +1133,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       _isPrecioFijoServicio ||
                       !(_validacion?.montoEditable ?? true),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [DecimalInputFormatter(maxIntegerDigits: 7, maxDecimalDigits: 2)],
                   decoration: InputDecoration(
                     labelText: 'Monto a pagar (MXN)',
                     prefixText: '\$ ',
@@ -1392,6 +1387,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
       _opcionSeleccionada = null;
       _resultadoPago = null;
       _error = null;
+      _ref1Ctrl.clear();
+      _ref2Ctrl.clear();
+      _iacCtrl.clear();
       _montoCtrl.text = chosen.precioSugerido != null
           ? chosen.precioSugerido!.toStringAsFixed(2)
           : '';
@@ -1469,6 +1467,7 @@ class _ServicePickerSheetState extends State<_ServicePickerSheet> {
             TextField(
               controller: _searchCtrl,
               autofocus: true,
+              inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
               decoration: InputDecoration(
                 hintText: 'Buscar CFE, Telcel, código o producto...',
                 prefixIcon: const Icon(Icons.search_rounded),

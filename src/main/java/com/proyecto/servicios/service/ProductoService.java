@@ -408,7 +408,10 @@ public class ProductoService {
     }
 
     private String formatearMensajeCatalogoReal(String codigo, String textoXml) {
-        if ("05".equals(codigo) || (textoXml != null && textoXml.toLowerCase().contains("origen valido"))) {
+        String lower = textoXml != null ? textoXml.toLowerCase() : "";
+        if ("05".equals(codigo) || "55".equals(codigo) || lower.contains("origen valido")
+                || lower.contains("validips") || lower.contains("isvalid=false")
+                || lower.contains("validationcompleted=false")) {
             return "Origen Valido — La IP del servidor no se encuentra autorizada en GestoPago en este momento.";
         }
         if ("82".equals(codigo)) {
@@ -424,8 +427,8 @@ public class ProductoService {
             }
             return "No fue posible obtener respuesta válida del servidor de GestoPago.";
         }
-        return (textoXml != null && !textoXml.isBlank())
-                ? textoXml
+        return (textoXml != null && !textoXml.isBlank() && !textoXml.contains("{") && !textoXml.contains("http"))
+                ? textoXml.trim()
                 : "El proveedor GestoPago no devolvió productos activos.";
     }
 

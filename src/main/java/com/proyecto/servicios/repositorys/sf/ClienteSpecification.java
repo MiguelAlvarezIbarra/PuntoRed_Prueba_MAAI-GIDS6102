@@ -117,6 +117,14 @@ public final class ClienteSpecification {
     }
 
     private static Predicate contiene(CriteriaBuilder cb, Expression<String> campo, String valor) {
-        return cb.like(cb.lower(campo), "%" + valor.trim().toLowerCase() + "%");
+        String normalizado = valor.trim().replaceAll("\\s+", " ").toLowerCase();
+        if (normalizado.length() > 100) {
+            normalizado = normalizado.substring(0, 100);
+        }
+        String escapado = normalizado
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return cb.like(cb.lower(campo), "%" + escapado + "%", '\\');
     }
 }
