@@ -684,6 +684,51 @@ class PuntoredServicesTest {
         assertThat(valResiliente.getCodigo()).isZero();
         assertThat(valResiliente.getReferenciaValida()).isTrue();
         assertThat(valResiliente.getMontoSugerido()).isEqualByComparingTo("50.00");
+
+        // 5. Switch Solo API Real (usarRespaldoSimulado = false): expone la respuesta real 05 sin simular
+        ValidarReferenciaRequest valCfeReal = new ValidarReferenciaRequest();
+        valCfeReal.setTipoOperacion("RECAUDO");
+        valCfeReal.setIdConvenio("166");
+        valCfeReal.setCodigoProducto("597");
+        valCfeReal.setReferencia1("123456789012");
+        valCfeReal.setUsarRespaldoSimulado(false);
+        ValidacionReferenciaResponse cfeRealRes = pagoMx.validarReferencia(valCfeReal, owner);
+        assertThat(cfeRealRes.getReferenciaValida()).isFalse();
+        assertThat(cfeRealRes.getCodigoRespuestaConvenio()).isEqualTo("05");
+        assertThat(cfeRealRes.getMensajeConvenio()).contains("Origen Valido");
+        assertThat(cfeRealRes.getRespuestaRealProveedor()).contains("<CODIGO>05</CODIGO>");
+
+        // Pago de recarga con usarRespaldoSimulado = false devuelve RECHAZADA con XML real y saldo intacto
+        ValidarReferenciaRequest valRecReal = new ValidarReferenciaRequest();
+        valRecReal.setTipoOperacion("RECARGA");
+        valRecReal.setIdConvenio("115");
+        valRecReal.setCodigoProducto("3002");
+        valRecReal.setReferencia1("5512345678");
+        valRecReal.setMontoReferencia(new BigDecimal("50.00"));
+        valRecReal.setUsarRespaldoSimulado(false);
+        ValidacionReferenciaResponse recRealVal = pagoMx.validarReferencia(valRecReal, owner);
+        assertThat(recRealVal.getReferenciaValida()).isTrue();
+
+        BigDecimal saldoAntesRechazo = cuenta.getSaldo();
+        usuario = crearUsuarioConPin(PIN_2FA);
+        when(usuarioRepository.findByCliente_Id(10)).thenReturn(Optional.of(usuario));
+        PagoPuntoredRequest pagoRealReq = construirPagoRequest(recRealVal, new BigDecimal("50.00"));
+        pagoRealReq.setIdConvenio("115");
+        pagoRealReq.setCodigoProducto("3002");
+        pagoRealReq.setNombreServicio("AT&T");
+        pagoRealReq.setNombreProducto("AT&T $50");
+        pagoRealReq.setReferencia1("5512345678");
+        pagoRealReq.setSimularPago(false);
+        pagoRealReq.setUsarRespaldoSimulado(false);
+
+        PagoPuntoredResponse pagoRealRes = pagoMx.realizarPago(pagoRealReq, owner);
+        assertThat(pagoRealRes.getEstado()).isEqualTo("RECHAZADA");
+        assertThat(pagoRealRes.getSimulada()).isFalse();
+        assertThat(pagoRealRes.getProveedor()).isEqualTo("GESTOPAGO");
+        assertThat(pagoRealRes.getCodigoRespuestaProveedor()).isEqualTo("05");
+        assertThat(pagoRealRes.getMensajeProveedor()).contains("Origen Valido");
+        assertThat(pagoRealRes.getRespuestaRealProveedor()).contains("<CODIGO>05</CODIGO>");
+        assertThat(pagoRealRes.getSaldoNuevo()).isEqualByComparingTo(saldoAntesRechazo);
     }
 
     private PuntoredHttpResult okResult(String json) throws Exception {

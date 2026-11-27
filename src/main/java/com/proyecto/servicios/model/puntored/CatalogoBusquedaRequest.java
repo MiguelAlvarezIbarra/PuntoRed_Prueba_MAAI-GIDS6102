@@ -14,4 +14,5 @@ public class CatalogoBusquedaRequest {
     private String idSubcategoriaPin;
     private String texto;
     private Boolean forzarRecarga;
+    private Boolean usarRespaldoSimulado;
 }

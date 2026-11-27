@@ -216,11 +216,21 @@ class CatalogoServicioItem {
 class CatalogoServiciosResponse {
   final String fuenteDatos;
   final String? saldoComercio;
+  final bool respaldoSimuladoActivo;
+  final bool falloProveedorOficial;
+  final String? codigoRespuestaProveedor;
+  final String? mensajeProveedor;
+  final String? respuestaRealProveedor;
   final List<CatalogoServicioItem> servicios;
 
   const CatalogoServiciosResponse({
     required this.fuenteDatos,
     this.saldoComercio,
+    this.respaldoSimuladoActivo = true,
+    this.falloProveedorOficial = false,
+    this.codigoRespuestaProveedor,
+    this.mensajeProveedor,
+    this.respuestaRealProveedor,
     required this.servicios,
   });
 
@@ -231,6 +241,11 @@ class CatalogoServiciosResponse {
     return CatalogoServiciosResponse(
       fuenteDatos: json['fuenteDatos']?.toString() ?? 'PUNTORED_H2H_V2',
       saldoComercio: json['saldoComercio']?.toString(),
+      respaldoSimuladoActivo: json['respaldoSimuladoActivo'] != false,
+      falloProveedorOficial: json['falloProveedorOficial'] == true,
+      codigoRespuestaProveedor: json['codigoRespuestaProveedor']?.toString(),
+      mensajeProveedor: json['mensajeProveedor']?.toString(),
+      respuestaRealProveedor: json['respuestaRealProveedor']?.toString(),
       servicios: list,
     );
   }
@@ -272,6 +287,7 @@ class ValidacionReferenciaResponse {
   final double? montoMaximo;
   final bool montoEditable;
   final String? trace;
+  final String? respuestaRealProveedor;
   final List<OpcionMontoConvenio> opciones;
   final Map<String, dynamic>? camposAdicionalesAval;
 
@@ -288,6 +304,7 @@ class ValidacionReferenciaResponse {
     this.montoMaximo,
     required this.montoEditable,
     this.trace,
+    this.respuestaRealProveedor,
     required this.opciones,
     this.camposAdicionalesAval,
   });
@@ -309,6 +326,7 @@ class ValidacionReferenciaResponse {
       montoMaximo: _asDouble(json['montoMaximo']),
       montoEditable: json['montoEditable'] != false,
       trace: json['trace']?.toString(),
+      respuestaRealProveedor: json['respuestaRealProveedor']?.toString(),
       opciones: ops,
       camposAdicionalesAval: json['camposAdicionalesAval'] as Map<String, dynamic>?,
     );
@@ -355,6 +373,7 @@ class PagoPuntoredResponse {
   final String? pinContenido;
   final String? codigoRespuestaProveedor;
   final String? mensajeProveedor;
+  final String? respuestaRealProveedor;
   final String numeroCuenta;
   final String nombreServicio;
   final String? nombreProducto;
@@ -380,6 +399,7 @@ class PagoPuntoredResponse {
     this.pinContenido,
     this.codigoRespuestaProveedor,
     this.mensajeProveedor,
+    this.respuestaRealProveedor,
     required this.numeroCuenta,
     required this.nombreServicio,
     this.nombreProducto,
@@ -408,6 +428,7 @@ class PagoPuntoredResponse {
       pinContenido: json['pinContenido']?.toString(),
       codigoRespuestaProveedor: json['codigoRespuestaProveedor']?.toString(),
       mensajeProveedor: json['mensajeProveedor']?.toString(),
+      respuestaRealProveedor: json['respuestaRealProveedor']?.toString(),
       numeroCuenta: json['numeroCuenta']?.toString() ?? '',
       nombreServicio: json['nombreServicio']?.toString() ?? '',
       nombreProducto: json['nombreProducto']?.toString(),

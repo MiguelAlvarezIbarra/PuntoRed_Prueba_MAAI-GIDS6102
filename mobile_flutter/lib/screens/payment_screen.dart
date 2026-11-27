@@ -48,15 +48,32 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool _procesando = false;
   bool _consultandoEstado = false;
   String? _error;
+  late bool _lastRespaldoSetting;
 
   @override
   void initState() {
     super.initState();
+    _lastRespaldoSetting = widget.appState.usarRespaldoSimulado;
+    widget.appState.addListener(_onAppStateChanged);
     _servicioSeleccionado = widget.selectedService;
     if (_servicioSeleccionado?.precioSugerido != null) {
       _montoCtrl.text = _servicioSeleccionado!.precioSugerido!.toStringAsFixed(2);
     }
     _cargarInicial();
+  }
+
+  void _onAppStateChanged() {
+    if (!mounted) return;
+    final current = widget.appState.usarRespaldoSimulado;
+    if (current != _lastRespaldoSetting) {
+      _lastRespaldoSetting = current;
+      setState(() {
+        _validacion = null;
+        _opcionSeleccionada = null;
+        _resultadoPago = null;
+        _error = null;
+      });
+    }
   }
 
   @override
@@ -87,6 +104,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   @override
   void dispose() {
+    widget.appState.removeListener(_onAppStateChanged);
     _scrollCtrl.dispose();
     _ref1Ctrl.dispose();
     _ref2Ctrl.dispose();
@@ -103,7 +121,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     try {
       final results = await Future.wait([
         widget.appState.api.obtenerMisCuentas(),
-        widget.appState.api.buscarCatalogo(),
+        widget.appState.api.buscarCatalogo(usarRespaldoSimulado: true),
       ]);
       final cuentas = results[0] as List<CuentaData>;
       final catResp = results[1] as CatalogoServiciosResponse;
@@ -184,6 +202,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         // En paquetes y pines digitales enviamos el precio oficial del catálogo, nunca un valor editado antes de validar.
         if (_isPrecioFijoServicio) 'montoReferencia': srv.precioSugerido,
         if (_iacCtrl.text.trim().isNotEmpty) 'codigoIac': _iacCtrl.text.trim(),
+        'usarRespaldoSimulado': widget.appState.usarRespaldoSimulado,
       });
       if (mounted) {
         setState(() {
@@ -232,6 +251,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     final bioReady = widget.appState.biometricAvailable;
     final bioStatus = widget.appState.biometricStatus;
+    final permitirRespaldo = widget.appState.usarRespaldoSimulado;
     bool useBiometrics = bioReady;
     bool simulateSuccess = false;
     final pinCtrl = TextEditingController();
@@ -306,28 +326,29 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       visualDensity: VisualDensity.compact,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    segments: const [
+                    segments: [
                       ButtonSegment<bool>(
                         value: false,
-                        icon: Icon(Icons.cloud_done_outlined, size: 18),
+                        icon: const Icon(Icons.cloud_done_outlined, size: 18),
                         label: Text(
-                          'Real',
+                          permitirRespaldo ? 'Real' : 'Solo API Real',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      ButtonSegment<bool>(
-                        value: true,
-                        icon: Icon(Icons.science_rounded, size: 18),
-                        label: Text(
-                          'Simulación',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      if (permitirRespaldo)
+                        const ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.science_rounded, size: 18),
+                          label: Text(
+                            'Simulación',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
                     ],
-                    selected: <bool>{simulateSuccess},
-                    onSelectionChanged: busy
+                    selected: <bool>{permitirRespaldo && simulateSuccess},
+                    onSelectionChanged: busy || !permitirRespaldo
                         ? null
                         : (sel) {
                             setModalState(() {
@@ -338,9 +359,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    simulateSuccess
-                        ? 'Modo simulación transparente: valida referencia, 2FA y saldo, genera ticket exitoso sin enviar cobro al proveedor real.'
-                        : 'Intenta GestoPago oficial; si la IP está bloqueada o el proveedor falla, usa respaldo simulado automáticamente.',
+                    !permitirRespaldo
+                        ? 'Switch en Solo API Real: enviará directo a sendTx.do de GestoPago sin respaldo simulado.'
+                        : simulateSuccess
+                            ? 'Modo simulación transparente: valida referencia, 2FA y saldo, genera ticket exitoso sin enviar cobro al proveedor real.'
+                            : 'Intenta GestoPago oficial; si la IP está bloqueada o el proveedor falla, usa respaldo simulado automáticamente.',
                     style: Theme.of(ctx)
                         .textTheme
                         .bodySmall
@@ -687,6 +710,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         'additionalCompanyCode': aval['additionalCompanyCode'],
       'confirmacionExplicita': true,
       if (simularPago) 'simularPago': true,
+      'usarRespaldoSimulado': widget.appState.usarRespaldoSimulado,
     };
 
     try {
@@ -1001,26 +1025,40 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       : const Icon(Icons.fact_check_rounded),
                   label: Text(_validando ? 'Validando con Puntored...' : 'Validar Referencia'),
                 ),
-                if (validacionOk) ...[
+                if (_validacion != null) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFD1FAE5),
+                      color: validacionOk
+                          ? const Color(0xFFD1FAE5)
+                          : cs.errorContainer.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.verified_rounded, color: Color(0xFF065F46), size: 18),
-                            SizedBox(width: 6),
+                            Icon(
+                              validacionOk
+                                  ? Icons.verified_rounded
+                                  : Icons.error_outline_rounded,
+                              color: validacionOk
+                                  ? const Color(0xFF065F46)
+                                  : cs.error,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Referencia válida — Pago habilitado',
+                                validacionOk
+                                    ? 'Referencia válida — Pago habilitado'
+                                    : 'Referencia rechazada — Respuesta del proveedor',
                                 style: TextStyle(
-                                  color: Color(0xFF065F46),
+                                  color: validacionOk
+                                      ? const Color(0xFF065F46)
+                                      : cs.onErrorContainer,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -1030,13 +1068,43 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         if (_validacion?.mensajeConvenio != null)
                           Text(
                             _validacion!.mensajeConvenio!,
-                            style: const TextStyle(color: Color(0xFF065F46), fontSize: 12),
+                            style: TextStyle(
+                              color: validacionOk
+                                  ? const Color(0xFF065F46)
+                                  : cs.onErrorContainer,
+                              fontSize: 12,
+                            ),
                           ),
                         if (_validacion?.trace != null)
                           Text(
                             'Trace validación: ${_validacion!.trace}',
-                            style: const TextStyle(color: Color(0xFF065F46), fontSize: 12),
+                            style: TextStyle(
+                              color: validacionOk
+                                  ? const Color(0xFF065F46)
+                                  : cs.onErrorContainer,
+                              fontSize: 12,
+                            ),
                           ),
+                        if (_validacion?.respuestaRealProveedor != null &&
+                            _validacion!.respuestaRealProveedor!.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F172A),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: SelectableText(
+                              _validacion!.respuestaRealProveedor!,
+                              style: const TextStyle(
+                                color: Color(0xFFE2E8F0),
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1208,8 +1276,44 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 child: Text(
                   r.codigoRespuestaProveedor == 'HE11'
                       ? 'PuntoRed en ambiente de pruebas rechazó esta operación (código HE11). No se realizó ningún descuento a tu cuenta.'
-                      : 'La operación fue rechazada por el proveedor. Tu saldo permanece intacto.',
+                      : (r.mensajeProveedor != null && r.mensajeProveedor!.isNotEmpty
+                          ? '${r.mensajeProveedor!} Tu saldo permanece intacto.'
+                          : 'La operación fue rechazada por el proveedor. Tu saldo permanece intacto.'),
                   style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
+                ),
+              ),
+            ],
+            if (r.respuestaRealProveedor != null &&
+                r.respuestaRealProveedor!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Respuesta real recibida de GestoPago:',
+                      style: TextStyle(
+                        color: Color(0xFF38BDF8),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      r.respuestaRealProveedor!,
+                      style: const TextStyle(
+                        color: Color(0xFFE2E8F0),
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

@@ -653,5 +653,111 @@ void main() {
       expect(find.text('Resultado de la Operación'), findsOneWidget);
       expect(find.textContaining('Simulación transparente'), findsOneWidget);
     });
+
+    test('switch global usarRespaldoSimulado persiste preferencia y viaja en peticiones', () async {
+      SharedPreferences.setMockInitialValues({});
+      bool? capturedFallbackCatalogo;
+      bool? capturedFallbackValidacion;
+      bool? capturedFallbackPago;
+
+      final client = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/catalogo/buscar')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          capturedFallbackCatalogo = body['usarRespaldoSimulado'] as bool?;
+          return http.Response(
+            jsonEncode({
+              'codigo': 0,
+              'mensaje': 'Respuesta real GestoPago [05]: Origen Valido',
+              'fuenteDatos': 'GESTOPAGO_MX_OFICIAL',
+              'falloProveedorOficial': true,
+              'codigoRespuestaProveedor': '05',
+              'mensajeProveedor': 'Origen Valido',
+              'respuestaRealProveedor': '<RESPONSE><MENSAJE><CODIGO>05</CODIGO></MENSAJE></RESPONSE>',
+              'servicios': [],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/pagos/validar-referencia')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          capturedFallbackValidacion = body['usarRespaldoSimulado'] as bool?;
+          return http.Response(
+            jsonEncode({
+              'codigo': 28,
+              'mensaje': 'Respuesta real GestoPago [05]: Origen Valido',
+              'referenciaValida': false,
+              'tipoOperacion': 'RECAUDO',
+              'referencia1': '123456789012',
+              'codigoRespuestaConvenio': '05',
+              'respuestaRealProveedor': '<RESPONSE><MENSAJE><CODIGO>05</CODIGO></MENSAJE></RESPONSE>',
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/pagos/puntored')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          capturedFallbackPago = body['usarRespaldoSimulado'] as bool?;
+          return http.Response(
+            jsonEncode({
+              'codigo': 29,
+              'mensaje': 'Respuesta real GestoPago [05]: Origen Valido',
+              'estado': 'RECHAZADA',
+              'transaccionConfirmada': false,
+              'simulada': false,
+              'proveedor': 'GESTOPAGO',
+              'codigoRespuestaProveedor': '05',
+              'respuestaRealProveedor': '<RESPONSE><MENSAJE><CODIGO>05</CODIGO></MENSAJE></RESPONSE>',
+              'numeroCuenta': '848380128311868821',
+              'nombreServicio': 'AT&T',
+              'referencia1': '5512345678',
+              'monto': 50.0,
+              'saldoAnterior': 5000.0,
+              'saldoNuevo': 5000.0,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final state = AppState(
+        apiService: ApiService(client: client, initialBaseUrl: 'https://api.test'),
+        biometricService: BiometricService(
+          driver: _FakeBiometricDriver(),
+          vault: _MemorySecureVault(),
+        ),
+      );
+      addTearDown(state.dispose);
+      await state.init();
+      expect(state.usarRespaldoSimulado, isTrue);
+
+      await state.setUsarRespaldoSimulado(false);
+      expect(state.usarRespaldoSimulado, isFalse);
+
+      final cat = await state.api.buscarCatalogo(
+        usarRespaldoSimulado: state.usarRespaldoSimulado,
+      );
+      expect(capturedFallbackCatalogo, isFalse);
+      expect(cat.falloProveedorOficial, isTrue);
+      expect(cat.codigoRespuestaProveedor, '05');
+
+      final val = await state.api.validarReferencia({
+        'tipoOperacion': 'RECAUDO',
+        'referencia1': '123456789012',
+        'usarRespaldoSimulado': state.usarRespaldoSimulado,
+      });
+      expect(capturedFallbackValidacion, isFalse);
+      expect(val.referenciaValida, isFalse);
+
+      final pago = await state.api.realizarPagoPuntored({
+        'numeroCuenta': '848380128311868821',
+        'usarRespaldoSimulado': state.usarRespaldoSimulado,
+      });
+      expect(capturedFallbackPago, isFalse);
+      expect(pago.estado, 'RECHAZADA');
+      expect(pago.esSimulada, isFalse);
+      expect(pago.respuestaRealProveedor, contains('<CODIGO>05</CODIGO>'));
+    });
   });
 }

@@ -27,7 +27,16 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const AppShell: React.FC = () => {
-  const { session, isAdmin, theme, apiBaseUrl, toggleTheme, logout } = useAuth();
+  const {
+    session,
+    isAdmin,
+    theme,
+    apiBaseUrl,
+    usarRespaldoSimulado,
+    setUsarRespaldoSimulado,
+    toggleTheme,
+    logout,
+  } = useAuth();
   const [section, setSection] = useState<AppSection>('dashboard');
   const [prefillCuenta, setPrefillCuenta] = useState<string | undefined>(undefined);
   const [prefillServicio, setPrefillServicio] = useState<CatalogoServicioItem | null>(null);
@@ -118,6 +127,36 @@ const AppShell: React.FC = () => {
           </div>
 
           <div className="d-flex align-items-center gap-2">
+            <div
+              className={`d-flex align-items-center gap-2 px-2 py-1 rounded-pill border ${
+                usarRespaldoSimulado
+                  ? 'border-primary bg-primary bg-opacity-10'
+                  : 'border-warning bg-warning bg-opacity-10'
+              }`}
+              title={
+                usarRespaldoSimulado
+                  ? 'Modo con Respaldo: intenta GestoPago oficial y si bloquea IP usa simulación automática'
+                  : 'Modo Normal (Solo API Real): muestra exactamente la respuesta real de GestoPago sin respaldo simulado'
+              }
+            >
+              <div className="form-check form-switch m-0 d-flex align-items-center gap-1">
+                <input
+                  id="globalRespaldoSwitch"
+                  type="checkbox"
+                  role="switch"
+                  className="form-check-input m-0"
+                  checked={usarRespaldoSimulado}
+                  onChange={(e) => setUsarRespaldoSimulado(e.target.checked)}
+                />
+                <label
+                  htmlFor="globalRespaldoSwitch"
+                  className="form-check-label small fw-semibold text-nowrap"
+                  style={{ cursor: 'pointer' }}
+                >
+                  {usarRespaldoSimulado ? 'Respaldo IP' : 'Solo API Real'}
+                </label>
+              </div>
+            </div>
             <button
               type="button"
               className="btn btn-sm btn-outline-secondary"

@@ -24,6 +24,7 @@ public class PagoPuntoredResponse {
     private String pinContenido;
     private String codigoRespuestaProveedor;
     private String mensajeProveedor;
+    private String respuestaRealProveedor;
     private String numeroCuenta;
     private String nombreServicio;
     private String nombreProducto;

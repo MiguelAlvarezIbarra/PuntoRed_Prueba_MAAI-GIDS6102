@@ -11,6 +11,7 @@ class AppState extends ChangeNotifier {
   static const _keySession = 'puntored_session_json';
   static const _keyBaseUrl = 'puntored_api_base_url';
   static const _keyDarkMode = 'puntored_dark_mode';
+  static const _keyRespaldoSimulado = 'puntored_respaldo_simulado';
 
   final BiometricService biometric;
   BiometricStatus _biometricStatus = const BiometricStatus.unavailable();
@@ -29,6 +30,7 @@ class AppState extends ChangeNotifier {
   final ApiService api;
   AuthSession? _session;
   ThemeMode _themeMode = ThemeMode.light;
+  bool _usarRespaldoSimulado = true;
   String? sessionNotice;
   Timer? _expiryTimer;
   bool _initialized = false;
@@ -45,6 +47,7 @@ class AppState extends ChangeNotifier {
 
   AuthSession? get session => _session;
   ThemeMode get themeMode => _themeMode;
+  bool get usarRespaldoSimulado => _usarRespaldoSimulado;
   bool get isAdmin => _session?.isAdmin ?? false;
   bool get isInitialized => _initialized;
 
@@ -57,6 +60,7 @@ class AppState extends ChangeNotifier {
     _themeMode = (prefs.getBool(_keyDarkMode) ?? false)
         ? ThemeMode.dark
         : ThemeMode.light;
+    _usarRespaldoSimulado = prefs.getBool(_keyRespaldoSimulado) ?? true;
 
     final rawSession = prefs.getString(_keySession);
     if (rawSession != null && rawSession.isNotEmpty) {
@@ -88,6 +92,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyDarkMode, _themeMode == ThemeMode.dark);
+  }
+
+  Future<void> setUsarRespaldoSimulado(bool enabled) async {
+    if (_usarRespaldoSimulado == enabled) return;
+    _usarRespaldoSimulado = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyRespaldoSimulado, enabled);
   }
 
   Future<void> updateBaseUrl(String url) async {

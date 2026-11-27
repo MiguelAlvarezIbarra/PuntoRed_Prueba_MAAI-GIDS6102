@@ -189,7 +189,13 @@ public class PuntoredCatalogoServiceImpl implements PuntoredCatalogoService {
     private CatalogoServiciosResponse consultarCatalogoGestoPagoMx(
             CatalogoBusquedaRequest filtro,
             boolean forzarRecarga) {
-        List<Producto> productosBd = productoService.obtenerOCargarCatalogoMx(forzarRecarga);
+        boolean permitirRespaldo = filtro.getUsarRespaldoSimulado() != null
+                ? filtro.getUsarRespaldoSimulado()
+                : productoService.isRespaldoSimuladoActivo();
+
+        ProductoService.ResultadoCatalogoMx outcome =
+                productoService.obtenerCatalogoMxDetalle(forzarRecarga, permitirRespaldo);
+        List<Producto> productosBd = outcome.productos();
         Map<String, CatalogoServicioItem> serviciosUnicos = new LinkedHashMap<>();
         Map<String, CatalogoCategoriaItem> catMap = new LinkedHashMap<>();
 
@@ -225,11 +231,21 @@ public class PuntoredCatalogoServiceImpl implements PuntoredCatalogoService {
 
         CatalogoServiciosResponse response = new CatalogoServiciosResponse();
         response.setCodigo(0);
-        response.setMensaje(tieneOficial
-                ? "Catalogo oficial GestoPago Mexico consultado exitosamente"
-                : "Catalogo GestoPago Mexico (respaldo simulado persistido en BD por bloqueo IP oficial)");
-        response.setFuenteDatos(tieneOficial ? ProductoService.FUENTE_GESTOPAGO_OFICIAL : ProductoService.FUENTE_GESTOPAGO_SIMULADO);
-        response.setSaldoComercio(productoService.consultarSaldoComercioMx(forzarRecarga));
+        if (!permitirRespaldo && outcome.falloOficial()) {
+            response.setMensaje("Respuesta real GestoPago [" + outcome.codigoProveedor() + "]: "
+                    + outcome.mensajeProveedor());
+        } else {
+            response.setMensaje(tieneOficial
+                    ? "Catalogo oficial GestoPago Mexico consultado exitosamente"
+                    : "Catalogo GestoPago Mexico (respaldo simulado persistido en BD por bloqueo IP oficial)");
+        }
+        response.setFuenteDatos(outcome.fuenteDatos());
+        response.setRespaldoSimuladoActivo(permitirRespaldo);
+        response.setFalloProveedorOficial(outcome.falloOficial());
+        response.setCodigoRespuestaProveedor(outcome.codigoProveedor());
+        response.setMensajeProveedor(outcome.mensajeProveedor());
+        response.setRespuestaRealProveedor(outcome.respuestaRealXml());
+        response.setSaldoComercio(productoService.consultarSaldoComercioMx(forzarRecarga, permitirRespaldo));
         response.setCategorias(filtrarCategorias(categorias, filtro));
         response.setServicios(filtrados);
         return response;
