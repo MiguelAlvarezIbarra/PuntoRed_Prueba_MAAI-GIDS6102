@@ -15,6 +15,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.net.SocketTimeoutException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 @Service
@@ -115,9 +117,11 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
 
     @Override
     public Optional<GestoPagoToken> obtenerTokenActivo(Integer idDistribuidorParam, String codigoDispositivoParam) {
+        LocalDateTime limiteVigencia = LocalDateTime.now(ZoneId.systemDefault()).minusHours(20);
         return tokenRepository
                 .findByIdDistribuidorAndCodigoDispositivo(idDistribuidorParam, codigoDispositivoParam)
-                .filter(t -> Boolean.TRUE.equals(t.getActivo()));
+                .filter(t -> Boolean.TRUE.equals(t.getActivo()))
+                .filter(t -> t.getFechaActualizacion() == null || !t.getFechaActualizacion().isBefore(limiteVigencia));
     }
 
     @Override

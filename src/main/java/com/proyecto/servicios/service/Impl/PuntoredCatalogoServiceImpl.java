@@ -232,8 +232,7 @@ public class PuntoredCatalogoServiceImpl implements PuntoredCatalogoService {
         CatalogoServiciosResponse response = new CatalogoServiciosResponse();
         response.setCodigo(0);
         if (!permitirRespaldo && outcome.falloOficial()) {
-            response.setMensaje("Respuesta real GestoPago [" + outcome.codigoProveedor() + "]: "
-                    + outcome.mensajeProveedor());
+            response.setMensaje(outcome.mensajeProveedor());
         } else {
             response.setMensaje(tieneOficial
                     ? "Catalogo oficial GestoPago Mexico consultado exitosamente"

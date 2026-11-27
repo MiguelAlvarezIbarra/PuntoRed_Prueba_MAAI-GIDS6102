@@ -75,14 +75,15 @@ class ApiService {
       }
 
       Map<String, dynamic> payload = {};
-      if (resp.body.isNotEmpty) {
+      if (resp.bodyBytes.isNotEmpty) {
+        final rawBody = utf8.decode(resp.bodyBytes, allowMalformed: true);
         try {
-          final decoded = jsonDecode(resp.body);
+          final decoded = jsonDecode(rawBody);
           if (decoded is Map<String, dynamic>) {
             payload = decoded;
           }
         } catch (_) {
-          payload = {'codigo': resp.statusCode, 'mensaje': resp.body};
+          payload = {'codigo': resp.statusCode, 'mensaje': rawBody};
         }
       }
 

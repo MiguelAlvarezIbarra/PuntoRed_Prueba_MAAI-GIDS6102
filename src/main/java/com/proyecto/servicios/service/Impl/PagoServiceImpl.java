@@ -19,6 +19,7 @@ import com.proyecto.servicios.service.Correo2faService;
 import com.proyecto.servicios.service.GestoPagoTokenService;
 import com.proyecto.servicios.service.PagoService;
 import com.proyecto.servicios.util.GestoPagoCryptoUtil;
+import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;
 import org.json.XML;
@@ -192,7 +193,15 @@ public class PagoServiceImpl implements PagoService {
 
     private ResultadoGestoPago ejecutarSendTxConRespaldo(String token, String formBody, SenTxRequest senTxRequest) {
         try {
-            String xmlResponse = gestoPagoServiceClient.sendTx("Bearer " + token, formBody);
+            String xmlResponse;
+            try {
+                xmlResponse = gestoPagoServiceClient.sendTx("Bearer " + token, formBody);
+            } catch (FeignException.Unauthorized | FeignException.Forbidden ex) {
+                log.warn("Token GestoPago expirado en sendTx.do ({}); renovando token y reintentando.", ex.status());
+                gestoPagoTokenService.renovarToken();
+                String nuevoToken = obtenerTokenActivo();
+                xmlResponse = gestoPagoServiceClient.sendTx("Bearer " + nuevoToken, formBody);
+            }
             ResultadoGestoPago resultado = parsearRespuestaSendTx(xmlResponse);
             if (!CODIGO_EXITO_GESTOPAGO.equals(resultado.codigo())
                     && respaldoSimuladoActivo
