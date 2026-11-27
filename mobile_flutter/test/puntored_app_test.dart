@@ -677,6 +677,7 @@ void main() {
               'servicios': [],
             }),
             200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         if (path.endsWith('/pagos/validar-referencia')) {
@@ -693,6 +694,7 @@ void main() {
               'respuestaRealProveedor': '<RESPONSE><MENSAJE><CODIGO>05</CODIGO></MENSAJE></RESPONSE>',
             }),
             200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         if (path.endsWith('/pagos/puntored')) {
@@ -701,13 +703,15 @@ void main() {
           return http.Response(
             jsonEncode({
               'codigo': 29,
-              'mensaje': 'Respuesta real GestoPago [05]: Origen Valido',
+              'mensaje':
+                  'Código 05: Origen Valido — La IP del servidor no está autorizada por GestoPago en este momento.',
               'estado': 'RECHAZADA',
               'transaccionConfirmada': false,
               'simulada': false,
               'proveedor': 'GESTOPAGO',
               'codigoRespuestaProveedor': '05',
-              'respuestaRealProveedor': '<RESPONSE><MENSAJE><CODIGO>05</CODIGO></MENSAJE></RESPONSE>',
+              'mensajeProveedor':
+                  'Código 05: Origen Valido — La IP del servidor no está autorizada por GestoPago en este momento.',
               'numeroCuenta': '848380128311868821',
               'nombreServicio': 'AT&T',
               'referencia1': '5512345678',
@@ -716,6 +720,7 @@ void main() {
               'saldoNuevo': 5000.0,
             }),
             200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         return http.Response('{}', 200);
@@ -757,7 +762,8 @@ void main() {
       expect(capturedFallbackPago, isFalse);
       expect(pago.estado, 'RECHAZADA');
       expect(pago.esSimulada, isFalse);
-      expect(pago.respuestaRealProveedor, contains('<CODIGO>05</CODIGO>'));
+      expect(pago.mensaje, contains('Origen Valido'));
+      expect(pago.mensaje, isNot(contains('<RESPONSE>')));
     });
   });
 }

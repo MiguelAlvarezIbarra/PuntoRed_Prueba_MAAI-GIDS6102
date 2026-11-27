@@ -1085,26 +1085,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               fontSize: 12,
                             ),
                           ),
-                        if (_validacion?.respuestaRealProveedor != null &&
-                            _validacion!.respuestaRealProveedor!.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F172A),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: SelectableText(
-                              _validacion!.respuestaRealProveedor!,
-                              style: const TextStyle(
-                                color: Color(0xFFE2E8F0),
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -1276,44 +1256,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 child: Text(
                   r.codigoRespuestaProveedor == 'HE11'
                       ? 'PuntoRed en ambiente de pruebas rechazó esta operación (código HE11). No se realizó ningún descuento a tu cuenta.'
-                      : (r.mensajeProveedor != null && r.mensajeProveedor!.isNotEmpty
-                          ? '${r.mensajeProveedor!} Tu saldo permanece intacto.'
-                          : 'La operación fue rechazada por el proveedor. Tu saldo permanece intacto.'),
+                      : 'La operación fue rechazada por el proveedor. Tu saldo permanece intacto.',
                   style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
-                ),
-              ),
-            ],
-            if (r.respuestaRealProveedor != null &&
-                r.respuestaRealProveedor!.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Respuesta real recibida de GestoPago:',
-                      style: TextStyle(
-                        color: Color(0xFF38BDF8),
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    SelectableText(
-                      r.respuestaRealProveedor!,
-                      style: const TextStyle(
-                        color: Color(0xFFE2E8F0),
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ],

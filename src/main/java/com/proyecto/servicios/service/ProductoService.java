@@ -203,14 +203,15 @@ public class ProductoService {
 
             if (!permitirRespaldo) {
                 String codigoReal = "01".equals(meta.codigo()) ? "SIN_PRODUCTOS" : meta.codigo();
+                String msgLimpio = formatearMensajeCatalogoReal(codigoReal, meta.texto());
                 ResultadoCatalogoMx resReal = new ResultadoCatalogoMx(
                         List.of(),
                         FUENTE_GESTOPAGO_OFICIAL,
                         false,
                         true,
                         codigoReal,
-                        meta.texto(),
-                        xmlResponse
+                        msgLimpio,
+                        null
                 );
                 ultimoResultadoSoloReal = resReal;
                 ultimoResultadoSoloRealExpiraMs = System.currentTimeMillis() + 60_000L;
@@ -293,8 +294,19 @@ public class ProductoService {
         String resultadoOficial = null;
         try {
             Optional<GestoPagoToken> tokOpt = gestoPagoTokenService.obtenerTokenActual();
+            if (tokOpt.isEmpty() || tokOpt.get().getToken() == null || tokOpt.get().getToken().isBlank()) {
+                gestoPagoTokenService.renovarToken();
+                tokOpt = gestoPagoTokenService.obtenerTokenActual();
+            }
             if (tokOpt.isPresent() && tokOpt.get().getToken() != null && !tokOpt.get().getToken().isBlank()) {
-                String xml = gestoPagoServiceClient.getBalance("Bearer " + tokOpt.get().getToken());
+                String xml;
+                try {
+                    xml = gestoPagoServiceClient.getBalance("Bearer " + tokOpt.get().getToken());
+                } catch (FeignException.Unauthorized | FeignException.Forbidden expiredEx) {
+                    gestoPagoTokenService.renovarToken();
+                    Optional<GestoPagoToken> renovado = gestoPagoTokenService.obtenerTokenActual();
+                    xml = renovado.map(t -> gestoPagoServiceClient.getBalance("Bearer " + t.getToken())).orElse(null);
+                }
                 if (xml != null && !xml.isBlank()) {
                     JSONObject json = XML.toJSONObject(xml);
                     JSONObject resp = json.optJSONObject("RESPONSE");
@@ -391,8 +403,30 @@ public class ProductoService {
                     "Error de comunicación con GestoPago (getProductList.do)", e);
         } catch (FeignException e) {
             throw new ValidacionException(MensajeError.GESTOPAGO_RESPUESTA,
-                    "GestoPago respondió con un error al pedir la lista de productos: " + e.getMessage(), e);
+                    "GestoPago respondió con HTTP " + e.status() + " al consultar la lista de productos.", e);
         }
+    }
+
+    private String formatearMensajeCatalogoReal(String codigo, String textoXml) {
+        if ("05".equals(codigo) || (textoXml != null && textoXml.toLowerCase().contains("origen valido"))) {
+            return "Origen Valido — La IP del servidor no se encuentra autorizada en GestoPago en este momento.";
+        }
+        if ("82".equals(codigo)) {
+            return "Tiempo de espera agotado al consultar el catálogo oficial de GestoPago.";
+        }
+        if ("ERR_API".equals(codigo)) {
+            if (textoXml != null && (textoXml.contains("403") || textoXml.contains("401"))) {
+                return "El proveedor GestoPago rechazó la autorización de acceso para consultar productos.";
+            }
+            if (textoXml != null && (textoXml.startsWith("GestoPago") || textoXml.startsWith("Timeout")
+                    || textoXml.startsWith("Error") || textoXml.startsWith("No se pudo"))) {
+                return textoXml;
+            }
+            return "No fue posible obtener respuesta válida del servidor de GestoPago.";
+        }
+        return (textoXml != null && !textoXml.isBlank())
+                ? textoXml
+                : "El proveedor GestoPago no devolvió productos activos.";
     }
 
     private String obtenerTokenObligatorio() {

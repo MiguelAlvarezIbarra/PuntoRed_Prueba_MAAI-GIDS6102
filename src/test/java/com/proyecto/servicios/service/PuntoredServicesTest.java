@@ -42,6 +42,9 @@ import com.proyecto.servicios.util.CryptoUtil;
 import com.proyecto.servicios.util.GestoPagoCryptoUtil;
 import com.proyecto.servicios.util.HashUtil;
 import com.proyecto.servicios.util.Roles;
+import feign.FeignException;
+import feign.Request;
+import feign.RequestTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,6 +65,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -696,9 +700,9 @@ class PuntoredServicesTest {
         assertThat(cfeRealRes.getReferenciaValida()).isFalse();
         assertThat(cfeRealRes.getCodigoRespuestaConvenio()).isEqualTo("05");
         assertThat(cfeRealRes.getMensajeConvenio()).contains("Origen Valido");
-        assertThat(cfeRealRes.getRespuestaRealProveedor()).contains("<CODIGO>05</CODIGO>");
+        assertThat(cfeRealRes.getMensajeConvenio()).doesNotContain("<RESPONSE>");
 
-        // Pago de recarga con usarRespaldoSimulado = false devuelve RECHAZADA con XML real y saldo intacto
+        // Pago de recarga con usarRespaldoSimulado = false ante token 403 expirado -> renueva token y reintenta
         ValidarReferenciaRequest valRecReal = new ValidarReferenciaRequest();
         valRecReal.setTipoOperacion("RECARGA");
         valRecReal.setIdConvenio("115");
@@ -708,6 +712,18 @@ class PuntoredServicesTest {
         valRecReal.setUsarRespaldoSimulado(false);
         ValidacionReferenciaResponse recRealVal = pagoMx.validarReferencia(valRecReal, owner);
         assertThat(recRealVal.getReferenciaValida()).isTrue();
+
+        Request feignReq = Request.create(Request.HttpMethod.POST, "/sendTx.do",
+                Collections.emptyMap(), null, StandardCharsets.UTF_8, new RequestTemplate());
+        GestoPagoToken gpTokRenovado = new GestoPagoToken();
+        gpTokRenovado.setToken("gp-jwt-nuevo");
+        when(gpTokenSvc.obtenerTokenActual())
+                .thenReturn(Optional.of(gpTok))
+                .thenReturn(Optional.of(gpTokRenovado));
+        when(gpClient.sendTx(eq("Bearer gp-jwt-ok"), anyString()))
+                .thenThrow(new FeignException.Forbidden("403", feignReq, null, null));
+        when(gpClient.sendTx(eq("Bearer gp-jwt-nuevo"), anyString()))
+                .thenReturn(xmlBloqueoIp);
 
         BigDecimal saldoAntesRechazo = cuenta.getSaldo();
         usuario = crearUsuarioConPin(PIN_2FA);
@@ -722,12 +738,14 @@ class PuntoredServicesTest {
         pagoRealReq.setUsarRespaldoSimulado(false);
 
         PagoPuntoredResponse pagoRealRes = pagoMx.realizarPago(pagoRealReq, owner);
+        verify(gpTokenSvc).renovarToken();
+        verify(gpClient).sendTx(eq("Bearer gp-jwt-nuevo"), anyString());
         assertThat(pagoRealRes.getEstado()).isEqualTo("RECHAZADA");
         assertThat(pagoRealRes.getSimulada()).isFalse();
         assertThat(pagoRealRes.getProveedor()).isEqualTo("GESTOPAGO");
         assertThat(pagoRealRes.getCodigoRespuestaProveedor()).isEqualTo("05");
         assertThat(pagoRealRes.getMensajeProveedor()).contains("Origen Valido");
-        assertThat(pagoRealRes.getRespuestaRealProveedor()).contains("<CODIGO>05</CODIGO>");
+        assertThat(pagoRealRes.getMensajeProveedor()).doesNotContain("<RESPONSE>");
         assertThat(pagoRealRes.getSaldoNuevo()).isEqualByComparingTo(saldoAntesRechazo);
     }
 

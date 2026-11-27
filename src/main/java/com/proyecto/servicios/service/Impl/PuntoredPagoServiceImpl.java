@@ -42,6 +42,7 @@ import com.proyecto.servicios.util.CryptoUtil;
 import com.proyecto.servicios.util.GestoPagoCryptoUtil;
 import com.proyecto.servicios.util.HashUtil;
 import com.proyecto.servicios.util.Roles;
+import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;
 import org.json.XML;
@@ -962,7 +963,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     String signed = gestoPagoCryptoUtil.cifrarTexto(payloadJson.toString());
                     String formBody = "random=" + URLEncoder.encode(System.currentTimeMillis() + "_rand", StandardCharsets.UTF_8)
                             + "&signed=" + URLEncoder.encode(signed, StandardCharsets.UTF_8);
-                    String xml = gestoPagoServiceClient.verifyReference("Bearer " + token, formBody);
+                    String xml = ejecutarVerifyReferenceConRenovacion(token, formBody);
                     rawXml = xml;
                     GestoPagoXmlResultado parsed = parsearXmlGestoPago(xml);
                     ultimoParsed = parsed;
@@ -971,51 +972,45 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                         BigDecimal saldoOficial = parsed.saldo != null && parsed.saldo.compareTo(BigDecimal.ZERO) > 0
                                 ? parsed.saldo : null;
                         boolean editable = saldoOficial == null;
-                        ValidacionReferenciaResponse ok = construirValidacionExitosaRecaudoMx(
+                        return construirValidacionExitosaRecaudoMx(
                                 request, infoToken, ref1, ref2, trace,
                                 "01", tieneTexto(parsed.texto) ? parsed.texto : "Referencia Valida (GestoPago oficial)",
                                 saldoOficial, editable ? new BigDecimal("20.00") : saldoOficial,
                                 editable ? new BigDecimal("10000.00") : saldoOficial, editable
                         );
-                        ok.setRespuestaRealProveedor(xml);
-                        return ok;
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
-                        ValidacionReferenciaResponse fail = construirValidacionFallida(
+                        return construirValidacionFallida(
                                 OP_RECAUDO, request.getIdConvenio(), request.getCodigoProducto(), ref1, ref2,
                                 parsed.codigo,
                                 tieneTexto(parsed.texto) ? parsed.texto : "Referencia invalida en GestoPago", trace
                         );
-                        fail.setRespuestaRealProveedor(xml);
-                        return fail;
                     }
                     log.warn("GestoPago oficial verifyReference.do rechazo origen/IP (codigo={}, texto={}); permitirRespaldo={}.",
                             parsed.codigo, parsed.texto, permitirRespaldo);
                 } else {
-                    errorTecnico = "No se obtuvo token JWT de GestoPago";
+                    errorTecnico = "No se pudo autenticar el dispositivo con GestoPago.";
                 }
             } catch (Exception ex) {
-                errorTecnico = tieneTexto(ex.getMessage()) ? ex.getMessage() : "Error de comunicacion con GestoPago";
+                errorTecnico = formatearErrorComunicacionGestoPago(ex);
                 log.warn("Error consultando verifyReference.do oficial ({}); permitirRespaldo={}.",
-                        errorTecnico, permitirRespaldo);
+                        ex.getMessage(), permitirRespaldo);
             }
         } else if (!permitirRespaldo) {
-            errorTecnico = "Cliente oficial GestoPago o identificadores de producto/servicio no disponibles";
+            errorTecnico = "Servicio oficial de validación no disponible en este entorno.";
         }
 
         if (!permitirRespaldo) {
             String realCode = ultimoParsed != null && tieneTexto(ultimoParsed.codigo) ? ultimoParsed.codigo : "ERR_API";
             String realTexto = ultimoParsed != null && tieneTexto(ultimoParsed.texto)
                     ? ultimoParsed.texto
-                    : (tieneTexto(errorTecnico) ? errorTecnico : "Sin respuesta de GestoPago oficial");
-            ValidacionReferenciaResponse failReal = construirValidacionFallida(
+                    : (tieneTexto(errorTecnico) ? errorTecnico : "Sin respuesta del servidor de GestoPago.");
+            return construirValidacionFallida(
                     OP_RECAUDO, request.getIdConvenio(), request.getCodigoProducto(), ref1, ref2,
                     realCode,
-                    "Respuesta real GestoPago [" + realCode + "]: " + realTexto,
+                    formatearMensajeLimpioGestoPago(realCode, realTexto),
                     trace
             );
-            failReal.setRespuestaRealProveedor(tieneTexto(rawXml) ? rawXml : realTexto);
-            return failReal;
         }
 
         // 2. Respaldo simulado determinista en MXN
@@ -1109,33 +1104,32 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     String formBody = "random=" + URLEncoder.encode(System.currentTimeMillis() + "_rand", StandardCharsets.UTF_8)
                             + "&signed=" + URLEncoder.encode(signed, StandardCharsets.UTF_8);
 
-                    String xml = gestoPagoServiceClient.sendTx("Bearer " + token, formBody);
+                    String xml = ejecutarSendTxConRenovacion(token, formBody);
                     rawXml = xml;
                     GestoPagoXmlResultado parsed = parsearXmlGestoPago(xml);
                     ultimoParsed = parsed;
 
                     if ("01".equals(parsed.codigo)) {
-                        return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed, xml);
+                        return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed, null);
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
                         return registrarPagoNoExitosoGestoPagoOficial(
-                                request, cuenta, tipoOp, trace, signed, parsed, ESTADO_RECHAZADA, xml);
+                                request, cuenta, tipoOp, trace, signed, parsed, ESTADO_RECHAZADA, null);
                     }
                     fueTimeout = "82".equals(parsed.codigo);
                     log.warn("GestoPago oficial sendTx.do devolvio codigo {} ({}); permitirRespaldo={}.",
                             parsed.codigo, parsed.texto, permitirRespaldo);
                 } else {
-                    errorComunicacion = "No se pudo obtener token JWT activo de GestoPago";
+                    errorComunicacion = "No se pudo obtener autorización vigente ante GestoPago.";
                 }
             } catch (Exception ex) {
-                fueTimeout = ex.getCause() instanceof java.net.SocketTimeoutException
-                        || (ex.getMessage() != null && ex.getMessage().toLowerCase(Locale.ROOT).contains("timeout"));
-                errorComunicacion = tieneTexto(ex.getMessage()) ? ex.getMessage() : "Error de comunicacion con GestoPago";
+                fueTimeout = esExcepcionTimeout(ex);
+                errorComunicacion = formatearErrorComunicacionGestoPago(ex);
                 log.warn("Fallo comunicacion con GestoPago oficial sendTx.do ({}); permitirRespaldo={}.",
-                        errorComunicacion, permitirRespaldo);
+                        ex.getMessage(), permitirRespaldo);
             }
         } else if (!permitirRespaldo) {
-            errorComunicacion = "Cliente oficial GestoPago no configurado en este contexto";
+            errorComunicacion = "Servicio oficial de pagos GestoPago no disponible en este contexto.";
         }
 
         if (!permitirRespaldo) {
@@ -1144,11 +1138,11 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     : (fueTimeout ? "82" : "ERR_API");
             String realTexto = ultimoParsed != null && tieneTexto(ultimoParsed.texto)
                     ? ultimoParsed.texto
-                    : (tieneTexto(errorComunicacion) ? errorComunicacion : "Sin respuesta de GestoPago oficial");
+                    : (tieneTexto(errorComunicacion) ? errorComunicacion : "Sin respuesta del proveedor GestoPago.");
             String estadoFinal = fueTimeout ? ESTADO_NO_CONFIRMADA : ESTADO_RECHAZADA;
             GestoPagoXmlResultado resultadoReal = new GestoPagoXmlResultado(
                     realCode,
-                    "Respuesta real GestoPago [" + realCode + "]: " + realTexto,
+                    formatearMensajeLimpioGestoPago(realCode, realTexto),
                     ultimoParsed != null ? ultimoParsed.idTx : null,
                     ultimoParsed != null ? ultimoParsed.numAutorizacion : null,
                     ultimoParsed != null ? ultimoParsed.pin : null,
@@ -1160,14 +1154,76 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     tieneTexto(signed) ? signed : "GESTOPAGO_REAL_ERROR",
                     resultadoReal,
                     estadoFinal,
-                    tieneTexto(rawXml) ? rawXml : realTexto
+                    null
             );
         }
 
         return procesarPagoSimuladoGestoPagoMx(
                 request, cuenta, tipoOp, trace,
                 "Pago exitoso en respaldo simulado GestoPago México (API oficial con IP bloqueada código 05)",
-                rawXml);
+                null);
+    }
+
+    private String ejecutarVerifyReferenceConRenovacion(String token, String formBody) {
+        try {
+            return gestoPagoServiceClient.verifyReference("Bearer " + token, formBody);
+        } catch (FeignException.Unauthorized | FeignException.Forbidden ex) {
+            log.warn("Token GestoPago expirado en verifyReference.do (HTTP {}); renovando y reintentando...", ex.status());
+            gestoPagoTokenService.renovarToken();
+            String nuevoToken = obtenerTokenGestoPago();
+            return gestoPagoServiceClient.verifyReference("Bearer " + (nuevoToken != null ? nuevoToken : ""), formBody);
+        }
+    }
+
+    private String ejecutarSendTxConRenovacion(String token, String formBody) {
+        try {
+            return gestoPagoServiceClient.sendTx("Bearer " + token, formBody);
+        } catch (FeignException.Unauthorized | FeignException.Forbidden ex) {
+            log.warn("Token GestoPago expirado en sendTx.do (HTTP {}); renovando y reintentando...", ex.status());
+            gestoPagoTokenService.renovarToken();
+            String nuevoToken = obtenerTokenGestoPago();
+            return gestoPagoServiceClient.sendTx("Bearer " + (nuevoToken != null ? nuevoToken : ""), formBody);
+        }
+    }
+
+    private boolean esExcepcionTimeout(Exception ex) {
+        Throwable curr = ex;
+        while (curr != null) {
+            if (curr instanceof java.net.SocketTimeoutException) {
+                return true;
+            }
+            curr = curr.getCause();
+        }
+        return ex.getMessage() != null && ex.getMessage().toLowerCase(Locale.ROOT).contains("timeout");
+    }
+
+    private String formatearErrorComunicacionGestoPago(Exception ex) {
+        if (esExcepcionTimeout(ex)) {
+            return "Tiempo de espera agotado al comunicarse con GestoPago; la operación quedó pendiente de confirmación.";
+        }
+        if (ex instanceof FeignException fe) {
+            if (fe.status() == 401 || fe.status() == 403) {
+                return "El servidor de GestoPago rechazó la autorización de acceso para esta operación.";
+            }
+            return "El servidor de GestoPago respondió con un error temporal (HTTP " + fe.status() + ").";
+        }
+        return "No fue posible establecer comunicación con el servidor de GestoPago en este momento.";
+    }
+
+    private String formatearMensajeLimpioGestoPago(String codigo, String textoXml) {
+        if ("05".equals(codigo) || (textoXml != null && textoXml.toLowerCase(Locale.ROOT).contains("origen valido"))) {
+            return "Código 05: Origen Valido — La IP del servidor no está autorizada por GestoPago en este momento.";
+        }
+        if ("82".equals(codigo)) {
+            return "Código 82: Tiempo de espera agotado en GestoPago; la operación no fue aplicada.";
+        }
+        if ("ERR_API".equals(codigo)) {
+            return tieneTexto(textoXml)
+                    ? textoXml
+                    : "No fue posible completar la operación con GestoPago en este momento.";
+        }
+        String limpio = tieneTexto(textoXml) ? textoXml.trim() : "Operación rechazada por el proveedor.";
+        return tieneTexto(codigo) ? "Código " + codigo + ": " + limpio : limpio;
     }
 
     private JSONObject construirPayloadSenTxGestoPagoMx(

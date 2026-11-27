@@ -27,7 +27,6 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
   const [falloProveedorOficial, setFalloProveedorOficial] = useState(false);
   const [codigoProveedor, setCodigoProveedor] = useState<string | null>(null);
   const [mensajeProveedor, setMensajeProveedor] = useState<string | null>(null);
-  const [respuestaRealProveedor, setRespuestaRealProveedor] = useState<string | null>(null);
 
   const [tipoOperacion, setTipoOperacion] = useState<string>('TODOS');
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState<string>('TODAS');
@@ -56,7 +55,6 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
         setFalloProveedorOficial(Boolean(res.falloProveedorOficial));
         setCodigoProveedor(res.codigoRespuestaProveedor || null);
         setMensajeProveedor(res.mensajeProveedor || null);
-        setRespuestaRealProveedor(res.respuestaRealProveedor || null);
         if (forzarRecarga || (!respaldoActivo && res.falloProveedorOficial)) {
           const esSimulado = (res.fuenteDatos || '').includes('SIMULADO');
           if (!respaldoActivo && res.falloProveedorOficial) {
@@ -331,16 +329,17 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
         </div>
       ) : !usarRespaldoSimulado && falloProveedorOficial ? (
         <div className="pr-card p-4 border-danger border-2">
-          <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+          <div className="d-flex justify-content-between align-items-start flex-wrap gap-2">
             <div>
-              <span className="badge text-bg-danger mb-2">RESPUESTA REAL DE GESTOPAGO (SIN FALLBACK)</span>
+              <span className="badge text-bg-danger mb-2">GESTOPAGO OFICIAL (SIN RESPALDO)</span>
               <h5 className="fw-bold mb-1">
-                Código {codigoProveedor || 'ERR'}: {mensajeProveedor || 'Sin respuesta oficial'}
+                Código {codigoProveedor || '05'} — Respuesta del proveedor
               </h5>
               <p className="small text-body-secondary mb-0">
-                El servidor oficial respondió directamente desde <code>gestopago.portalventas.net</code> sin
-                sustituir el resultado con simulación. Activa el switch <strong>Respaldo IP</strong> para usar
-                el catálogo y flujo simulado.
+                {mensajeProveedor ||
+                  'El servicio oficial de GestoPago no autorizó esta solicitud desde la IP actual.'}{' '}
+                Activa el switch <strong>Respaldo IP</strong> para continuar con el catálogo de
+                respaldo simulado.
               </p>
             </div>
             <button
@@ -352,14 +351,6 @@ export const ProductosPage: React.FC<ProductosPageProps> = ({ onSelectServicioPa
               Activar Respaldo Simulado
             </button>
           </div>
-          {respuestaRealProveedor && (
-            <div className="p-3 rounded-3 bg-dark text-light small font-monospace overflow-auto">
-              <div className="text-info fw-semibold mb-1">XML / Respuesta recibida del proveedor:</div>
-              <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
-                {respuestaRealProveedor}
-              </pre>
-            </div>
-          )}
         </div>
       ) : serviciosFiltrados.length === 0 ? (
         <div className="pr-card p-5 text-center text-body-secondary">

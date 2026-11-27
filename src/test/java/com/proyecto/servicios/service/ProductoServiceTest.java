@@ -297,8 +297,8 @@ class ProductoServiceTest {
         assertThat(realSolo.falloOficial()).isTrue();
         assertThat(realSolo.respaldoAplicado()).isFalse();
         assertThat(realSolo.codigoProveedor()).isEqualTo("05");
-        assertThat(realSolo.mensajeProveedor()).isEqualTo("Origen Valido");
-        assertThat(realSolo.respuestaRealXml()).contains("<CODIGO>05</CODIGO>");
+        assertThat(realSolo.mensajeProveedor()).contains("Origen Valido");
+        assertThat(realSolo.mensajeProveedor()).doesNotContain("<RESPONSE>");
         assertThat(realSolo.productos()).isEmpty();
         assertThat(productoService.consultarSaldoComercioMx(true, false)).isNull();
         verify(productoRepository, never()).saveAll(any());

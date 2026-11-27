@@ -712,14 +712,6 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                     Trace conciliación: <code>{validacion.trace}</code>
                   </div>
                 )}
-                {validacion.respuestaRealProveedor && (
-                  <div className="mt-2 p-2 rounded bg-dark text-light small font-monospace overflow-auto">
-                    <div className="text-info fw-semibold mb-1">Respuesta real GestoPago:</div>
-                    <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
-                      {validacion.respuestaRealProveedor}
-                    </pre>
-                  </div>
-                )}
               </div>
             )}
           </form>
@@ -1003,15 +995,6 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 <div className="fs-3 fw-bold text-primary">{formatCurrency(resultadoPago.monto)}</div>
                 <div className="small text-body-secondary">{resultadoPago.mensaje}</div>
               </div>
-
-              {resultadoPago.respuestaRealProveedor && (
-                <div className="p-2 rounded bg-dark text-light small font-monospace overflow-auto mb-3">
-                  <div className="text-info fw-semibold mb-1">Respuesta real recibida de GestoPago:</div>
-                  <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
-                    {resultadoPago.respuestaRealProveedor}
-                  </pre>
-                </div>
-              )}
 
               <div className="small d-flex flex-column gap-2 mb-3">
                 <div className="d-flex justify-content-between">

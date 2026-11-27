@@ -33,7 +33,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
   bool _falloOficial = false;
   String? _codigoProveedor;
   String? _mensajeProveedor;
-  String? _respuestaRealProveedor;
   late bool _lastRespaldoSetting;
   String _moduloSeleccionado = 'TODOS';
   String _busqueda = '';
@@ -82,7 +81,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
         _falloOficial = res.falloProveedorOficial;
         _codigoProveedor = res.codigoRespuestaProveedor;
         _mensajeProveedor = res.mensajeProveedor;
-        _respuestaRealProveedor = res.respuestaRealProveedor;
       });
     } catch (e) {
       if (!mounted) return;
@@ -211,7 +209,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  'RESPUESTA REAL DE GESTOPAGO (SIN FALLBACK)',
+                                  'GESTOPAGO OFICIAL (SIN RESPALDO)',
                                   style: TextStyle(
                                     color: cs.error,
                                     fontSize: 11,
@@ -220,7 +218,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Código ${_codigoProveedor ?? 'ERR'}: ${_mensajeProveedor ?? 'Sin respuesta oficial'}',
+                                  'Código ${_codigoProveedor ?? '05'} — Respuesta del proveedor',
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleMedium
@@ -228,28 +226,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Con el switch en Solo API Real, la app muestra directamente lo que responde gestopago.portalventas.net sin sustituirlo con catálogo simulado.',
+                                  '${_mensajeProveedor ?? 'La IP actual no está autorizada en GestoPago en este momento.'} Activa el switch superior para operar con respaldo simulado.',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
-                                if (_respuestaRealProveedor != null &&
-                                    _respuestaRealProveedor!.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF0F172A),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: SelectableText(
-                                      _respuestaRealProveedor!,
-                                      style: const TextStyle(
-                                        color: Color(0xFFE2E8F0),
-                                        fontFamily: 'monospace',
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                ],
                                 const SizedBox(height: 12),
                                 FilledButton.icon(
                                   onPressed: () =>
