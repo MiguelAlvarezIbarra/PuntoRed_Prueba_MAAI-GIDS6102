@@ -33,6 +33,7 @@ import type {
   RegistroCatalogosResponse,
   SaldoResponse,
   SolicitudPin2faRequest,
+  TotpCompletarVinculacionRequest,
   TotpConfigurarResponse,
   TotpEstadoResponse,
   ValidacionReferenciaResponse,
@@ -189,6 +190,13 @@ export const api = {
       method: 'POST',
       body: { codigoTotp },
       auth: true,
+    }),
+
+  completarVinculacionTotp: (payload: TotpCompletarVinculacionRequest) =>
+    requestJson<LoginResponse>('/auth/2fa/completar-vinculacion', {
+      method: 'POST',
+      body: payload,
+      auth: false,
     }),
 
   // Clientes

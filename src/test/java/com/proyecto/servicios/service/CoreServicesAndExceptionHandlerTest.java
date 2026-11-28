@@ -906,6 +906,38 @@ class CoreServicesAndExceptionHandlerTest {
         when(usuarioRepository.findByCliente_Id(88)).thenReturn(Optional.of(u));
         when(usuarioRepository.findByCorreoHash(anyString())).thenReturn(Optional.of(u));
 
+        // Primer login WEB sin Google Authenticator vinculado: exige vinculacion obligatoria y NO emite JWT de sesion
+        LoginRequest reqPrimerLoginWeb = new LoginRequest();
+        reqPrimerLoginWeb.setCorreo("totp@gmail.com");
+        reqPrimerLoginWeb.setPassword("ClaveSegura123");
+        reqPrimerLoginWeb.setCanal("WEB");
+        LoginResponse respOnboarding = usrSvc.login(reqPrimerLoginWeb);
+        assertThat(respOnboarding.isTotpConfiguracionRequerida()).isTrue();
+        assertThat(respOnboarding.getJwt()).isNull();
+        assertThat(respOnboarding.getSetupToken()).isNotBlank();
+        assertThat(respOnboarding.getSecretoManual()).matches("^[A-Z2-7]{32}$");
+        assertThat(respOnboarding.getOtpauthUri()).contains(respOnboarding.getSecretoManual());
+        // Setup token no puede usarse como token de sesion normal
+        assertThrows(io.jsonwebtoken.JwtException.class, () -> jwtUtil.obtenerClienteId(respOnboarding.getSetupToken()));
+
+        // Completar vinculacion con codigo invalido falla
+        assertThrows(ValidacionException.class,
+                () -> usrSvc.completarVinculacionYLogin(respOnboarding.getSetupToken(), "000000"));
+        assertThat(u.getTotpActivo()).isFalse();
+
+        // Completar vinculacion con codigo valido de 6 digitos activa TOTP y emite JWT
+        String codigoOnboarding = totpUtil.generarCodigoEnInstante(
+                respOnboarding.getSecretoManual(), java.time.Instant.now().getEpochSecond());
+        LoginResponse respVinculado = usrSvc.completarVinculacionYLogin(respOnboarding.getSetupToken(), codigoOnboarding);
+        assertThat(respVinculado.isTotpConfiguracionRequerida()).isFalse();
+        assertThat(respVinculado.isTotpActivo()).isTrue();
+        assertThat(respVinculado.getJwt()).isNotBlank();
+        assertThat(u.getTotpActivo()).isTrue();
+
+        // Reseteo a estado inactivo para probar también configurarTotp / activarTotp manualmente
+        u.setTotpActivo(false);
+        u.setTotpSecretCifrado(null);
+
         var cfg = usrSvc.configurarTotp(88);
         assertThat(cfg.getCodigo()).isZero();
         assertThat(cfg.isActivo()).isFalse();

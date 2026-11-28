@@ -21,6 +21,21 @@ export interface TotpStatus {
   configuradoPendiente: boolean;
 }
 
+export interface PendingTotpSetup {
+  correo: string;
+  password: string;
+  setupToken: string;
+  secretoManual: string;
+  otpauthUri: string;
+  mensaje?: string;
+}
+
+export interface PendingTotpVerify {
+  correo: string;
+  password: string;
+  mensaje?: string;
+}
+
 interface AuthContextValue {
   session: AuthSession | null;
   isAdmin: boolean;
@@ -28,12 +43,18 @@ interface AuthContextValue {
   apiBaseUrl: string;
   usarRespaldoSimulado: boolean;
   totpStatus: TotpStatus;
+  pendingTotpSetup: PendingTotpSetup | null;
+  pendingTotpVerify: PendingTotpVerify | null;
   refreshTotpStatus: () => Promise<TotpEstadoResponse | null>;
   toggleTheme: () => void;
   setUsarRespaldoSimulado: (enabled: boolean) => void;
   toggleUsarRespaldoSimulado: () => void;
   updateApiBaseUrl: (url: string) => void;
   login: (credentials: LoginRequest) => Promise<LoginResponse>;
+  completeMandatoryTotpSetup: (codigoTotp: string) => Promise<LoginResponse>;
+  regenerateMandatoryTotpSetup: () => Promise<void>;
+  completeTotpVerifyLogin: (codigoTotp: string) => Promise<LoginResponse>;
+  cancelPendingTotp: () => void;
   logout: () => Promise<void>;
   clearLocalSession: () => void;
 }
@@ -84,11 +105,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     readInitialFallback(),
   );
   const [totpStatus, setTotpStatus] = useState<TotpStatus>(INITIAL_TOTP_STATUS);
+  const [pendingTotpSetup, setPendingTotpSetup] = useState<PendingTotpSetup | null>(null);
+  const [pendingTotpVerify, setPendingTotpVerify] = useState<PendingTotpVerify | null>(null);
+
+  const persistAuthenticatedSession = useCallback((correo: string, resp: LoginResponse) => {
+    if (!resp.jwt) {
+      return;
+    }
+    const nextSession: AuthSession = {
+      jwt: resp.jwt,
+      clienteId: resp.clienteId,
+      rol: resp.rol === ROLES.ADMIN ? 1 : 2,
+      correo: correo.trim(),
+      expiraEnSegundos: resp.expiraEnSegundos || 900,
+      loginAt: Date.now(),
+    };
+    setStoredToken(nextSession.jwt);
+    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(nextSession));
+    setSession(nextSession);
+    setPendingTotpSetup(null);
+    setPendingTotpVerify(null);
+    setTotpStatus({
+      loading: false,
+      activo: Boolean(resp.totpActivo),
+      configuradoPendiente: false,
+    });
+  }, []);
 
   const clearLocalSession = useCallback(() => {
     setStoredToken(null);
     localStorage.removeItem(STORAGE_SESSION_KEY);
     setSession(null);
+    setPendingTotpSetup(null);
+    setPendingTotpVerify(null);
     setTotpStatus(INITIAL_TOTP_STATUS);
   }, []);
 
@@ -165,37 +214,85 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.clearTimeout(timer);
   }, [session, clearLocalSession]);
 
-  const login = useCallback(async (credentials: LoginRequest): Promise<LoginResponse> => {
-    const cleanEmail = credentials.correo.trim();
-    const cleanCode = credentials.codigoTotp?.trim();
-    const resp = await api.login({
-      correo: cleanEmail,
-      password: credentials.password,
-      ...(cleanCode ? { codigoTotp: cleanCode } : {}),
-      canal: 'WEB',
-    });
+  const login = useCallback(
+    async (credentials: LoginRequest): Promise<LoginResponse> => {
+      const cleanEmail = credentials.correo.trim();
+      const cleanCode = credentials.codigoTotp?.trim();
+      const resp = await api.login({
+        correo: cleanEmail,
+        password: credentials.password,
+        ...(cleanCode ? { codigoTotp: cleanCode } : {}),
+        canal: 'WEB',
+      });
 
-    if (resp.totpRequerido || !resp.jwt) {
+      if (resp.totpConfiguracionRequerida && resp.setupToken && resp.secretoManual && resp.otpauthUri) {
+        setPendingTotpVerify(null);
+        setPendingTotpSetup({
+          correo: cleanEmail,
+          password: credentials.password,
+          setupToken: resp.setupToken,
+          secretoManual: resp.secretoManual,
+          otpauthUri: resp.otpauthUri,
+          mensaje: resp.mensaje,
+        });
+        return resp;
+      }
+
+      if (resp.totpRequerido || !resp.jwt) {
+        setPendingTotpSetup(null);
+        setPendingTotpVerify({
+          correo: cleanEmail,
+          password: credentials.password,
+          mensaje: resp.mensaje,
+        });
+        return resp;
+      }
+
+      persistAuthenticatedSession(cleanEmail, resp);
       return resp;
-    }
+    },
+    [persistAuthenticatedSession],
+  );
 
-    const nextSession: AuthSession = {
-      jwt: resp.jwt,
-      clienteId: resp.clienteId,
-      rol: resp.rol === ROLES.ADMIN ? 1 : 2,
-      correo: cleanEmail,
-      expiraEnSegundos: resp.expiraEnSegundos || 900,
-      loginAt: Date.now(),
-    };
-    setStoredToken(nextSession.jwt);
-    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(nextSession));
-    setSession(nextSession);
-    setTotpStatus({
-      loading: false,
-      activo: Boolean(resp.totpActivo),
-      configuradoPendiente: false,
-    });
-    return resp;
+  const completeMandatoryTotpSetup = useCallback(
+    async (codigoTotp: string): Promise<LoginResponse> => {
+      if (!pendingTotpSetup) {
+        throw new Error('La sesión de configuración 2FA expiró; vuelve a iniciar sesión.');
+      }
+      const resp = await api.completarVinculacionTotp({
+        setupToken: pendingTotpSetup.setupToken,
+        codigoTotp: codigoTotp.trim(),
+      });
+      persistAuthenticatedSession(pendingTotpSetup.correo, resp);
+      return resp;
+    },
+    [pendingTotpSetup, persistAuthenticatedSession],
+  );
+
+  const regenerateMandatoryTotpSetup = useCallback(async () => {
+    if (!pendingTotpSetup) {
+      return;
+    }
+    await login({ correo: pendingTotpSetup.correo, password: pendingTotpSetup.password });
+  }, [login, pendingTotpSetup]);
+
+  const completeTotpVerifyLogin = useCallback(
+    async (codigoTotp: string): Promise<LoginResponse> => {
+      if (!pendingTotpVerify) {
+        throw new Error('Tu verificación 2FA expiró; vuelve a ingresar tus credenciales.');
+      }
+      return login({
+        correo: pendingTotpVerify.correo,
+        password: pendingTotpVerify.password,
+        codigoTotp: codigoTotp.trim(),
+      });
+    },
+    [login, pendingTotpVerify],
+  );
+
+  const cancelPendingTotp = useCallback(() => {
+    setPendingTotpSetup(null);
+    setPendingTotpVerify(null);
   }, []);
 
   const logout = useCallback(async () => {
@@ -217,12 +314,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         apiBaseUrl,
         usarRespaldoSimulado,
         totpStatus,
+        pendingTotpSetup,
+        pendingTotpVerify,
         refreshTotpStatus,
         toggleTheme,
         setUsarRespaldoSimulado,
         toggleUsarRespaldoSimulado,
         updateApiBaseUrl,
         login,
+        completeMandatoryTotpSetup,
+        regenerateMandatoryTotpSetup,
+        completeTotpVerifyLogin,
+        cancelPendingTotp,
         logout,
         clearLocalSession,
       }}

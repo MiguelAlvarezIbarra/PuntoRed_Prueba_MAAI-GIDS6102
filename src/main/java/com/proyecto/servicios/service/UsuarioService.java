@@ -27,4 +27,6 @@ public interface UsuarioService {
     TotpEstadoResponse activarTotp(Integer clienteId, String codigoTotp);
 
     TotpEstadoResponse desactivarTotp(Integer clienteId, String codigoTotp);
+
+    LoginResponse completarVinculacionYLogin(String setupToken, String codigoTotp);
 }

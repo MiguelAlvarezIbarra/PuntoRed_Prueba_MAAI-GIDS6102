@@ -96,6 +96,30 @@ public class UsuarioServiceImpl implements UsuarioService {
         boolean canalWeb = "WEB".equalsIgnoreCase(request.getCanal() != null ? request.getCanal().trim() : "");
         String codigoTotp = request.getCodigoTotp() != null ? request.getCodigoTotp().trim() : "";
 
+        if (canalWeb && !totpActivo) {
+            String secreto = totpUtil.generarSecretoBase32();
+            usuario.setTotpSecretCifrado(cryptoUtil.cifrar(secreto));
+            usuario.setTotpActivo(false);
+            usuarioRepository.save(usuario);
+
+            String correoCuenta = usuario.getCliente() != null && usuario.getCliente().getCorreo() != null
+                    ? usuario.getCliente().getCorreo()
+                    : correoLimpio;
+            LoginResponse onboarding = new LoginResponse();
+            onboarding.setCodigo(0);
+            onboarding.setClienteId(usuario.getCliente().getId());
+            onboarding.setRol(usuario.getRol());
+            onboarding.setTotpActivo(false);
+            onboarding.setTotpRequerido(false);
+            onboarding.setTotpConfiguracionRequerida(true);
+            onboarding.setSetupToken(jwtUtil.generarTokenSetupTotp(usuario.getCliente().getId(), correoHash, usuario.getRol()));
+            onboarding.setSecretoManual(secreto);
+            onboarding.setOtpauthUri(totpUtil.generarOtpAuthUri(EMISOR_TOTP, correoCuenta, secreto));
+            onboarding.setCuenta(correoCuenta);
+            onboarding.setMensaje("Debes vincular Google Authenticator en tu cuenta para ingresar.");
+            return onboarding;
+        }
+
         if (totpActivo && (canalWeb || !codigoTotp.isEmpty())) {
             if (codigoTotp.isEmpty()) {
                 LoginResponse desafio = new LoginResponse();
@@ -104,6 +128,7 @@ public class UsuarioServiceImpl implements UsuarioService {
                 desafio.setRol(usuario.getRol());
                 desafio.setTotpActivo(true);
                 desafio.setTotpRequerido(true);
+                desafio.setTotpConfiguracionRequerida(false);
                 desafio.setMensaje("Ingresa el código de 6 dígitos de Google Authenticator para continuar");
                 return desafio;
             }
@@ -126,6 +151,7 @@ public class UsuarioServiceImpl implements UsuarioService {
         response.setExpiraEnSegundos(expiracionMinutos * 60);
         response.setTotpRequerido(false);
         response.setTotpActivo(totpActivo);
+        response.setTotpConfiguracionRequerida(false);
         response.setCodigo(0);
         response.setMensaje("Login exitoso");
         log.info("Login exitoso - clienteId={}", usuario.getCliente().getId());
@@ -262,5 +288,56 @@ public class UsuarioServiceImpl implements UsuarioService {
         res.setConfiguradoPendiente(false);
         res.setMensaje("Google Authenticator desactivado de tu cuenta.");
         return res;
+    }
+
+    @Override
+    public LoginResponse completarVinculacionYLogin(String setupToken, String codigoTotp) {
+        final Integer clienteId;
+        try {
+            clienteId = jwtUtil.validarSetupTokenTotp(setupToken);
+        } catch (JwtException e) {
+            throw new ValidacionException(MensajeError.TOKEN_INVALIDO);
+        }
+
+        Usuario usuario = usuarioRepository.findByCliente_Id(clienteId)
+                .orElseThrow(() -> new ValidacionException(MensajeError.CLIENTE_NO_ENCONTRADO));
+        if (Boolean.FALSE.equals(usuario.getCliente().getActivo())) {
+            throw new ValidacionException(MensajeError.SESION_INACTIVA_LOGIN);
+        }
+        if (usuario.getTotpSecretCifrado() == null || usuario.getTotpSecretCifrado().isBlank()) {
+            throw new ValidacionException(MensajeError.TOTP_NO_CONFIGURADO);
+        }
+
+        String secreto = cryptoUtil.descifrar(usuario.getTotpSecretCifrado());
+        if (!totpUtil.verificarCodigo(secreto, codigoTotp)) {
+            throw new ValidacionException(MensajeError.TOTP_INVALIDO);
+        }
+
+        String correoHash = usuario.getCorreoHash();
+        if (correoHash == null || correoHash.isBlank()) {
+            String correoCliente = usuario.getCliente().getCorreo() != null ? usuario.getCliente().getCorreo() : "";
+            correoHash = hashUtil.sha256(correoCliente);
+        }
+
+        usuario.setTotpActivo(true);
+        String jwt = jwtUtil.generar(usuario.getCliente().getId(), correoHash, usuario.getRol());
+        usuario.setJwtCifrado(cryptoUtil.cifrar(jwt));
+        usuario.setSesionActiva(true);
+        usuario.setUltimaActividad(LocalDateTime.now(ZoneId.systemDefault()));
+        usuarioRepository.save(usuario);
+
+        LoginResponse response = new LoginResponse();
+        response.setCodigo(0);
+        response.setClienteId(usuario.getCliente().getId());
+        response.setRol(usuario.getRol());
+        response.setJwt(jwt);
+        response.setExpiraEnSegundos(expiracionMinutos * 60);
+        response.setTotpActivo(true);
+        response.setTotpRequerido(false);
+        response.setTotpConfiguracionRequerida(false);
+        response.setCuenta(usuario.getCliente().getCorreo());
+        response.setMensaje("Google Authenticator vinculado y sesión iniciada");
+        log.info("Vinculacion obligatoria TOTP completada - clienteId={}", usuario.getCliente().getId());
+        return response;
     }
 }

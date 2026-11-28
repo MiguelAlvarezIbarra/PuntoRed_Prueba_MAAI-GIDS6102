@@ -8,6 +8,7 @@ import com.proyecto.servicios.model.GenericResponse;
 import com.proyecto.servicios.model.LoginRequest;
 import com.proyecto.servicios.model.LoginResponse;
 import com.proyecto.servicios.model.TotpCodigoRequest;
+import com.proyecto.servicios.model.TotpCompletarVinculacionRequest;
 import com.proyecto.servicios.model.TotpConfigurarResponse;
 import com.proyecto.servicios.model.TotpEstadoResponse;
 import com.proyecto.servicios.service.UsuarioService;
@@ -81,6 +82,15 @@ public class AuthController {
             @Valid @RequestBody TotpCodigoRequest request) {
         InfoToken info = exigirUsuario(authorization);
         return new ResponseEntity<>(usuarioService.desactivarTotp(info.getClienteId(), request.getCodigoTotp()), HttpStatus.OK);
+    }
+
+    @PostMapping(value = "/2fa/completar-vinculacion", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<LoginResponse> completarVinculacionYLogin(
+            @Valid @RequestBody TotpCompletarVinculacionRequest request) {
+        return new ResponseEntity<>(
+                usuarioService.completarVinculacionYLogin(request.getSetupToken(), request.getCodigoTotp()),
+                HttpStatus.OK
+        );
     }
 
     private InfoToken exigirUsuario(String authorization) {

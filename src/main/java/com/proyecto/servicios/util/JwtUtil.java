@@ -32,6 +32,8 @@ public class JwtUtil {
         this.expiracionMinutos = expiracionMinutos;
     }
 
+    private static final String PROPOSITO_2FA_ENROLLMENT = "2FA_ENROLLMENT";
+
     public String generar(Integer clienteId, String correoHash, Integer rol) {
         Instant ahora = Instant.now();
         Instant expira = ahora.plusSeconds(expiracionMinutos * 60);
@@ -46,8 +48,32 @@ public class JwtUtil {
                 .compact();
     }
 
+    public String generarTokenSetupTotp(Integer clienteId, String correoHash, Integer rol) {
+        Instant ahora = Instant.now();
+        Instant expira = ahora.plusSeconds(600);
+
+        return Jwts.builder()
+                .subject(String.valueOf(clienteId))
+                .claim("correoHash", correoHash)
+                .claim("rol", rol)
+                .claim("proposito", PROPOSITO_2FA_ENROLLMENT)
+                .issuedAt(Date.from(ahora))
+                .expiration(Date.from(expira))
+                .signWith(llave)
+                .compact();
+    }
+
+    public Integer validarSetupTokenTotp(String token) {
+        Claims claims = validarYObtenerClaims(token);
+        if (!PROPOSITO_2FA_ENROLLMENT.equals(claims.get("proposito"))) {
+            throw new JwtException("Token no autorizado para vinculación 2FA");
+        }
+        return Integer.valueOf(claims.getSubject());
+    }
+
     public Integer obtenerRol(String token) {
-        Object rol = validarYObtenerClaims(token).get("rol");
+        Claims claims = validarClaimsDeSesion(token);
+        Object rol = claims.get("rol");
         return rol == null ? null : Integer.valueOf(rol.toString());
     }
 
@@ -63,7 +89,15 @@ public class JwtUtil {
         }
     }
 
+    private Claims validarClaimsDeSesion(String token) {
+        Claims claims = validarYObtenerClaims(token);
+        if (PROPOSITO_2FA_ENROLLMENT.equals(claims.get("proposito"))) {
+            throw new JwtException("Completa primero la vinculación de Google Authenticator");
+        }
+        return claims;
+    }
+
     public Integer obtenerClienteId(String token) {
-        return Integer.valueOf(validarYObtenerClaims(token).getSubject());
+        return Integer.valueOf(validarClaimsDeSesion(token).getSubject());
     }
 }

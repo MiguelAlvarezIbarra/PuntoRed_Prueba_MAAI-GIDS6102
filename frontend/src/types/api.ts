@@ -23,6 +23,16 @@ export interface LoginResponse extends GenericResponse {
   expiraEnSegundos?: number;
   totpRequerido?: boolean;
   totpActivo?: boolean;
+  totpConfiguracionRequerida?: boolean;
+  setupToken?: string | null;
+  secretoManual?: string | null;
+  otpauthUri?: string | null;
+  cuenta?: string | null;
+}
+
+export interface TotpCompletarVinculacionRequest {
+  setupToken: string;
+  codigoTotp: string;
 }
 
 export interface TotpEstadoResponse extends GenericResponse {
