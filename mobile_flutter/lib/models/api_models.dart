@@ -671,3 +671,31 @@ class CodigoPostalResponse {
     );
   }
 }
+
+class CorreoCheckResponse {
+  final int codigo;
+  final String mensaje;
+  final String correo;
+  final bool registrado;
+  final bool disponible;
+
+  const CorreoCheckResponse({
+    required this.codigo,
+    required this.mensaje,
+    required this.correo,
+    required this.registrado,
+    required this.disponible,
+  });
+
+  factory CorreoCheckResponse.fromJson(Map<String, dynamic> json) {
+    final code = (json['codigo'] as num?)?.toInt() ?? 0;
+    final reg = json['registrado'] == true;
+    return CorreoCheckResponse(
+      codigo: code,
+      mensaje: json['mensaje']?.toString() ?? '',
+      correo: json['correo']?.toString() ?? '',
+      registrado: reg,
+      disponible: json['disponible'] == true || (!reg && code == 0),
+    );
+  }
+}

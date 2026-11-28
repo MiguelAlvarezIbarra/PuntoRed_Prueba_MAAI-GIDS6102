@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/constants.dart';
@@ -141,6 +142,13 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     String? adminCpStatus;
     int rol = AppConstants.rolUsuario;
     String? dlgError;
+    final correoFieldKey = GlobalKey<FormFieldState<String>>();
+    final initialCorreoNorm = (existing?.correo ?? '').trim().toLowerCase();
+    Timer? emailCheckTimer;
+    bool correoChecking = false;
+    String? correoDuplicadoMsg;
+    bool correoDisponibleOk = false;
+    String ultimoCorreoConsultado = '';
 
     final saved = await showDialog<bool>(
       context: context,
@@ -155,7 +163,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                 key: formKey,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _dlgSection(ctx, '1. Información Personal'),
                     if (!isEdit) ...[
                       DropdownButtonFormField<int>(
                         initialValue: rol,
@@ -169,7 +179,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                         ],
                         onChanged: (v) => setModalState(() => rol = v ?? 2),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
                     ],
                     _dlgField(
                       nombre,
@@ -220,6 +230,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
                       validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
                     ),
+                    _dlgSection(ctx, '2. Identificación Fiscal (CURP y RFC)'),
                     if (!isEdit) ...[
                       _dlgField(
                         fecha,
@@ -341,15 +352,91 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                           .toList(),
                       onChanged: (v) => setModalState(() => estadoCivil = v ?? 'Soltero'),
                     ),
-                    const SizedBox(height: 8),
-                    _dlgField(
-                      correo,
-                      'Correo *',
-                      keyboard: TextInputType.emailAddress,
-                      inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
-                      validator: (v) => (v == null || !AppFormatters.isStrictEmail(v))
-                          ? 'Correo con dominio inválido'
-                          : null,
+                    const SizedBox(height: 14),
+                    _dlgSection(ctx, '3. Contacto e Información Laboral'),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: TextFormField(
+                        key: correoFieldKey,
+                        controller: correo,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        keyboardType: TextInputType.emailAddress,
+                        inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
+                        decoration: InputDecoration(
+                          labelText: 'Correo *',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          helperText: correoChecking
+                              ? 'Verificando en base de datos...'
+                              : (correoDisponibleOk && correoDuplicadoMsg == null
+                                  ? 'Correo disponible'
+                                  : null),
+                          helperStyle: TextStyle(
+                            color: correoDisponibleOk ? Colors.green.shade700 : Theme.of(ctx).colorScheme.primary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          suffixIcon: correoChecking
+                              ? const Padding(
+                                  padding: EdgeInsets.all(10),
+                                  child: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                )
+                              : (correoDuplicadoMsg != null
+                                  ? Icon(Icons.error_outline, color: Theme.of(ctx).colorScheme.error)
+                                  : (correoDisponibleOk
+                                      ? Icon(Icons.check_circle_outline, color: Colors.green.shade700)
+                                      : null)),
+                        ),
+                        onChanged: (raw) {
+                          emailCheckTimer?.cancel();
+                          final norm = raw.trim().toLowerCase();
+                          if (!AppFormatters.isStrictEmail(norm) || (isEdit && norm == initialCorreoNorm)) {
+                            setModalState(() {
+                              correoChecking = false;
+                              correoDuplicadoMsg = null;
+                              correoDisponibleOk = false;
+                              ultimoCorreoConsultado = '';
+                            });
+                            return;
+                          }
+                          if (norm == ultimoCorreoConsultado && !correoChecking) return;
+                          setModalState(() {
+                            correoChecking = true;
+                            correoDuplicadoMsg = null;
+                            correoDisponibleOk = false;
+                          });
+                          emailCheckTimer = Timer(const Duration(milliseconds: 400), () async {
+                            final res = await widget.appState.api.verificarCorreoDisponible(norm);
+                            if (!ctx.mounted || correo.text.trim().toLowerCase() != norm) return;
+                            setModalState(() {
+                              correoChecking = false;
+                              ultimoCorreoConsultado = norm;
+                              if (res.registrado) {
+                                correoDuplicadoMsg = res.mensaje.isNotEmpty
+                                    ? res.mensaje
+                                    : 'Este correo electrónico ya está registrado en la base de datos.';
+                                correoDisponibleOk = false;
+                              } else {
+                                correoDuplicadoMsg = null;
+                                correoDisponibleOk = res.disponible;
+                              }
+                            });
+                            correoFieldKey.currentState?.validate();
+                          });
+                        },
+                        validator: (v) {
+                          if (v == null || !AppFormatters.isStrictEmail(v)) {
+                            return 'Correo con dominio inválido';
+                          }
+                          if (correoDuplicadoMsg != null) {
+                            return correoDuplicadoMsg;
+                          }
+                          return null;
+                        },
+                      ),
                     ),
                     _dlgField(
                       tel,
@@ -403,8 +490,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                           .toList(),
                       onChanged: (v) => setModalState(() => rangoIngreso = v ?? 15000.0),
                     ),
-                    const SizedBox(height: 8),
-                    if (!isEdit)
+                    const SizedBox(height: 14),
+                    if (!isEdit) ...[
+                      _dlgSection(ctx, '4. Seguridad de la Cuenta'),
                       _dlgField(
                         pwd,
                         'Contraseña (mín 8) *',
@@ -414,6 +502,8 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                             ? '8 a 72 caracteres sin espacios'
                             : null,
                       ),
+                    ],
+                    _dlgSection(ctx, isEdit ? '4. Domicilio' : '5. Domicilio'),
                     _dlgField(
                       calle,
                       'Calle (mín. 3) *',
@@ -570,6 +660,28 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
             FilledButton(
               onPressed: () async {
                 if (!(formKey.currentState?.validate() ?? false)) return;
+                if (correoDuplicadoMsg != null) {
+                  setModalState(() => dlgError = correoDuplicadoMsg);
+                  return;
+                }
+                final correoNorm = correo.text.trim().toLowerCase();
+                if ((!isEdit || correoNorm != initialCorreoNorm) &&
+                    (!correoDisponibleOk || ultimoCorreoConsultado != correoNorm)) {
+                  final check = await widget.appState.api.verificarCorreoDisponible(correoNorm);
+                  if (!ctx.mounted) return;
+                  if (check.registrado) {
+                    final msg = check.mensaje.isNotEmpty
+                        ? check.mensaje
+                        : 'Este correo electrónico ya está registrado en la base de datos.';
+                    setModalState(() {
+                      correoDuplicadoMsg = msg;
+                      correoDisponibleOk = false;
+                      dlgError = msg;
+                    });
+                    correoFieldKey.currentState?.validate();
+                    return;
+                  }
+                }
                 try {
                   String cleanSpaces(String raw) =>
                       raw.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -641,6 +753,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
       ),
     );
 
+    emailCheckTimer?.cancel();
     for (final c in [
       nombre, segNombre, terNombre, pat, mat, fecha, curp, rfc, correo, tel, ocup, emp, pwd, calle, ext, col, mun,
       est, cp,
@@ -654,6 +767,33 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     }
   }
 
+  Widget _dlgSection(BuildContext ctx, String title) {
+    final cs = Theme.of(ctx).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 16,
+            decoration: BoxDecoration(
+              color: cs.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _dlgField(
     TextEditingController c,
     String label, {
@@ -664,7 +804,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     String? Function(String?)? validator,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
         controller: c,
         autovalidateMode: AutovalidateMode.onUserInteraction,

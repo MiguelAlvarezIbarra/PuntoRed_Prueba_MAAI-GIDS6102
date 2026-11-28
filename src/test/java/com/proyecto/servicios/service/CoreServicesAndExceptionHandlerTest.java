@@ -824,6 +824,37 @@ class CoreServicesAndExceptionHandlerTest {
 
         var cpInvalido = registroCatSvc.consultarCodigoPostal("12A");
         assertThat(cpInvalido.isEncontrado()).isFalse();
+
+        // 5. Verificacion en vivo de correo duplicado / disponible (ClienteRepository + UsuarioRepository correoHash)
+        var cliRepoMock = org.mockito.Mockito.mock(ClienteRepository.class);
+        var usrRepoMock = org.mockito.Mockito.mock(UsuarioRepository.class);
+        var hashUtil = new com.proyecto.servicios.util.HashUtil();
+        org.mockito.Mockito.when(cliRepoMock.existsByCorreoIgnoreCase(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(inv -> "existente@gmail.com".equalsIgnoreCase(inv.getArgument(0)));
+        org.mockito.Mockito.when(usrRepoMock.findByCorreoHash(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(inv -> hashUtil.sha256("admin@puntored.com").equals(inv.getArgument(0))
+                        ? java.util.Optional.of(new Usuario())
+                        : java.util.Optional.empty());
+        registroCatSvc.setRepositoriosCorreo(cliRepoMock, usrRepoMock, hashUtil);
+
+        var checkDisponible = registroCatSvc.verificarCorreoDisponible("nuevo.usuario@gmail.com");
+        assertThat(checkDisponible.isRegistrado()).isFalse();
+        assertThat(checkDisponible.isDisponible()).isTrue();
+        assertThat(checkDisponible.getCodigo()).isEqualTo(0);
+
+        var checkClienteDup = registroCatSvc.verificarCorreoDisponible("EXISTENTE@gmail.com");
+        assertThat(checkClienteDup.isRegistrado()).isTrue();
+        assertThat(checkClienteDup.isDisponible()).isFalse();
+        assertThat(checkClienteDup.getMensaje()).containsIgnoringCase("ya está registrado");
+
+        var checkUsuarioDup = registroCatSvc.verificarCorreoDisponible("admin@puntored.com");
+        assertThat(checkUsuarioDup.isRegistrado()).isTrue();
+        assertThat(checkUsuarioDup.isDisponible()).isFalse();
+
+        var checkTypo = registroCatSvc.verificarCorreoDisponible("mal@gmial.com");
+        assertThat(checkTypo.isRegistrado()).isFalse();
+        assertThat(checkTypo.isDisponible()).isFalse();
+        assertThat(checkTypo.getCodigo()).isEqualTo(1);
     }
 
     private ClienteRequest crearClienteRequestBase() {

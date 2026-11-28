@@ -516,3 +516,9 @@ export interface CodigoPostalResponse extends GenericResponse {
   colonias: string[];
   fuente: string;
 }
+
+export interface CorreoCheckResponse extends GenericResponse {
+  correo: string;
+  registrado: boolean;
+  disponible: boolean;
+}

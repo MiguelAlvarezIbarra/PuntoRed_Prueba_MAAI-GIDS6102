@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/constants.dart';
@@ -39,6 +40,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   // Register controllers
   final _regFormKey = GlobalKey<FormState>();
+  final _regCorreoFieldKey = GlobalKey<FormFieldState<String>>();
   final _nombreCtrl = TextEditingController();
   final _segundoNombreCtrl = TextEditingController();
   final _tercerNombreCtrl = TextEditingController();
@@ -70,6 +72,12 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _rfcManual = false;
   bool _cpLoading = false;
   String? _cpStatus;
+
+  Timer? _emailCheckTimer;
+  bool _correoChecking = false;
+  String? _correoDuplicadoMsg;
+  bool _correoDisponibleOk = false;
+  String _ultimoCorreoConsultado = '';
 
   List<String> _paisesOpts = AppConstants.paises;
   List<String> _nacionalidadesOpts = AppConstants.nacionalidades;
@@ -250,6 +258,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
+    _emailCheckTimer?.cancel();
     _loginEmailCtrl.dispose();
     _loginPwdCtrl.dispose();
     _nombreCtrl.dispose();
@@ -354,11 +363,82 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  void _onRegCorreoChanged(String raw) {
+    _emailCheckTimer?.cancel();
+    final correo = raw.trim().toLowerCase();
+    if (!AppFormatters.isStrictEmail(correo)) {
+      if (_correoChecking ||
+          _correoDuplicadoMsg != null ||
+          _correoDisponibleOk ||
+          _ultimoCorreoConsultado.isNotEmpty) {
+        setState(() {
+          _correoChecking = false;
+          _correoDuplicadoMsg = null;
+          _correoDisponibleOk = false;
+          _ultimoCorreoConsultado = '';
+        });
+      }
+      return;
+    }
+    if (correo == _ultimoCorreoConsultado && !_correoChecking) return;
+
+    setState(() {
+      _correoChecking = true;
+      _correoDuplicadoMsg = null;
+      _correoDisponibleOk = false;
+    });
+    _emailCheckTimer = Timer(const Duration(milliseconds: 400), () async {
+      final res = await widget.appState.api.verificarCorreoDisponible(correo);
+      if (!mounted || _regCorreoCtrl.text.trim().toLowerCase() != correo) return;
+      setState(() {
+        _correoChecking = false;
+        _ultimoCorreoConsultado = correo;
+        if (res.registrado) {
+          _correoDuplicadoMsg = res.mensaje.isNotEmpty
+              ? res.mensaje
+              : 'Este correo electrónico ya está registrado en la base de datos.';
+          _correoDisponibleOk = false;
+        } else {
+          _correoDuplicadoMsg = null;
+          _correoDisponibleOk = res.disponible;
+        }
+      });
+      _regCorreoFieldKey.currentState?.validate();
+    });
+  }
+
   Future<void> _submitRegister() async {
     if (!(_regFormKey.currentState?.validate() ?? false)) return;
+    if (_correoDuplicadoMsg != null) {
+      setState(() => _errorMessage = _correoDuplicadoMsg);
+      return;
+    }
     if (!AppFormatters.esMayorDeEdad(_fechaNacCtrl.text.trim())) {
       setState(() => _errorMessage = 'El cliente debe ser mayor de 18 años.');
       return;
+    }
+
+    final correoNorm = _regCorreoCtrl.text.trim().toLowerCase();
+    if (!_correoDisponibleOk || _ultimoCorreoConsultado != correoNorm) {
+      setState(() => _correoChecking = true);
+      final dupCheck = await widget.appState.api.verificarCorreoDisponible(correoNorm);
+      if (!mounted) return;
+      setState(() {
+        _correoChecking = false;
+        _ultimoCorreoConsultado = correoNorm;
+      });
+      if (dupCheck.registrado) {
+        final msg = dupCheck.mensaje.isNotEmpty
+            ? dupCheck.mensaje
+            : 'Este correo electrónico ya está registrado en la base de datos.';
+        setState(() {
+          _correoDuplicadoMsg = msg;
+          _correoDisponibleOk = false;
+          _errorMessage = msg;
+        });
+        _regCorreoFieldKey.currentState?.validate();
+        return;
+      }
     }
 
     final ocupacionFinal = _profesionSel == '__OTRA__'
@@ -864,112 +944,134 @@ class _AuthScreenState extends State<AuthScreen> {
             'Validación instantánea mientras escribes · CURP, RFC y dirección por CP automáticos.',
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
-          const SizedBox(height: 14),
-          _field(
-            _nombreCtrl,
-            'Nombre (mín. 3 letras) *',
-            caps: TextCapitalization.words,
-            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
-            validator: _minLenValidator('Nombre', 3, max: 50),
-            onChangedCustom: () => _recalcularCurpRfc(),
-          ),
-          _field(
-            _segundoNombreCtrl,
-            'Segundo nombre (opcional)',
-            caps: TextCapitalization.words,
-            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
-            validator: _optionalMinLenValidator('Segundo nombre', 3, max: 50),
-            onChangedCustom: () => _recalcularCurpRfc(),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  _mostrarTercerNombre = !_mostrarTercerNombre;
-                  _recalcularCurpRfc();
-                });
-              },
-              icon: Icon(_mostrarTercerNombre ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 18),
-              label: Text(
-                _mostrarTercerNombre ? 'Ocultar 3er o más nombres' : 'Agregar 3er o más nombres',
-                style: const TextStyle(fontSize: 13),
+          const SizedBox(height: 18),
+          _sectionCard(
+            title: '1. Información Personal e Identidad',
+            subtitle: 'Nombre completo, fecha y entidad de nacimiento',
+            icon: Icons.badge_outlined,
+            cs: cs,
+            tt: tt,
+            children: [
+              _field(
+                _nombreCtrl,
+                'Nombre (mín. 3 letras) *',
+                caps: TextCapitalization.words,
+                inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                validator: _minLenValidator('Nombre', 3, max: 50),
+                onChangedCustom: () => _recalcularCurpRfc(),
               ),
-            ),
-          ),
-          if (_mostrarTercerNombre)
-            _field(
-              _tercerNombreCtrl,
-              'Tercer nombre o adicionales (opcional)',
-              caps: TextCapitalization.words,
-              inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 80)],
-              validator: _optionalMinLenValidator('Nombres adicionales', 3, max: 80),
-              onChangedCustom: () => _recalcularCurpRfc(),
-            ),
-          _field(
-            _paternoCtrl,
-            'Apellido paterno (mín. 3 letras) *',
-            caps: TextCapitalization.words,
-            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
-            validator: _minLenValidator('Apellido paterno', 3, max: 50),
-            onChangedCustom: () => _recalcularCurpRfc(),
-          ),
-          _field(
-            _maternoCtrl,
-            'Apellido materno (mín. 3 letras) *',
-            caps: TextCapitalization.words,
-            inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
-            validator: _minLenValidator('Apellido materno', 3, max: 50),
-            onChangedCustom: () => _recalcularCurpRfc(),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: TextFormField(
-              controller: _fechaNacCtrl,
-              readOnly: true,
-              onTap: _pickBirthDate,
-              decoration: InputDecoration(
-                labelText: 'Fecha de nacimiento *',
-                hintText: 'AAAA-MM-DD',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  onPressed: _pickBirthDate,
-                  icon: const Icon(Icons.calendar_month_rounded),
+              _field(
+                _segundoNombreCtrl,
+                'Segundo nombre (opcional)',
+                caps: TextCapitalization.words,
+                inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                validator: _optionalMinLenValidator('Segundo nombre', 3, max: 50),
+                onChangedCustom: () => _recalcularCurpRfc(),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _mostrarTercerNombre = !_mostrarTercerNombre;
+                        _recalcularCurpRfc();
+                      });
+                    },
+                    icon: Icon(
+                      _mostrarTercerNombre ? Icons.remove_circle_outline : Icons.add_circle_outline,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _mostrarTercerNombre ? 'Ocultar 3er o más nombres' : 'Agregar 3er o más nombres',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
                 ),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Selecciona tu fecha de nacimiento';
-                if (!AppFormatters.esMayorDeEdad(v.trim())) {
-                  return 'Debes ser mayor de 18 años';
-                }
-                return null;
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: DropdownButtonFormField<String>(
-              initialValue: _estadosCurpOpts.any((e) => e.clave == _entidadNacimiento)
-                  ? _entidadNacimiento
-                  : _estadosCurpOpts.first.clave,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Entidad de nacimiento (CURP) *',
-                border: OutlineInputBorder(),
+              if (_mostrarTercerNombre)
+                _field(
+                  _tercerNombreCtrl,
+                  'Tercer nombre o adicionales (opcional)',
+                  caps: TextCapitalization.words,
+                  inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 80)],
+                  validator: _optionalMinLenValidator('Nombres adicionales', 3, max: 80),
+                  onChangedCustom: () => _recalcularCurpRfc(),
+                ),
+              _field(
+                _paternoCtrl,
+                'Apellido paterno (mín. 3 letras) *',
+                caps: TextCapitalization.words,
+                inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                validator: _minLenValidator('Apellido paterno', 3, max: 50),
+                onChangedCustom: () => _recalcularCurpRfc(),
               ),
-              items: _estadosCurpOpts
-                  .map((e) => DropdownMenuItem(
-                        value: e.clave,
-                        child: Text('${e.clave} — ${e.nombre}', overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (val) => setState(() {
-                _entidadNacimiento = val ?? 'GT';
-                _curpManual = false;
-                _recalcularCurpRfc();
-              }),
-            ),
+              _field(
+                _maternoCtrl,
+                'Apellido materno (mín. 3 letras) *',
+                caps: TextCapitalization.words,
+                inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                validator: _minLenValidator('Apellido materno', 3, max: 50),
+                onChangedCustom: () => _recalcularCurpRfc(),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  controller: _fechaNacCtrl,
+                  readOnly: true,
+                  onTap: _pickBirthDate,
+                  decoration: InputDecoration(
+                    labelText: 'Fecha de nacimiento *',
+                    hintText: 'AAAA-MM-DD',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      onPressed: _pickBirthDate,
+                      icon: const Icon(Icons.calendar_month_rounded),
+                    ),
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'Selecciona tu fecha de nacimiento';
+                    if (!AppFormatters.esMayorDeEdad(v.trim())) {
+                      return 'Debes ser mayor de 18 años';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: DropdownButtonFormField<String>(
+                  initialValue: _estadosCurpOpts.any((e) => e.clave == _entidadNacimiento)
+                      ? _entidadNacimiento
+                      : _estadosCurpOpts.first.clave,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Entidad de nacimiento (CURP) *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: _estadosCurpOpts
+                      .map((e) => DropdownMenuItem(
+                            value: e.clave,
+                            child: Text('${e.clave} — ${e.nombre}', overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (val) => setState(() {
+                    _entidadNacimiento = val ?? 'GT';
+                    _curpManual = false;
+                    _recalcularCurpRfc();
+                  }),
+                ),
+              ),
+            ],
           ),
+          _sectionCard(
+            title: '2. Identificación Fiscal y Demográfica',
+            subtitle: 'CURP y RFC calculados automáticamente + datos civiles',
+            icon: Icons.fingerprint_rounded,
+            cs: cs,
+            tt: tt,
+            children: [
           if (prefixHint.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1055,7 +1157,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 16),
             child: DropdownButtonFormField<String>(
               initialValue: _nacionalidadesOpts.contains(_nacionalidad)
                   ? _nacionalidad
@@ -1076,7 +1178,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 16),
             child: DropdownButtonFormField<String>(
               initialValue: _estadoCivil,
               isExpanded: true,
@@ -1094,15 +1196,62 @@ class _AuthScreenState extends State<AuthScreen> {
                   setState(() => _estadoCivil = val ?? AppConstants.estadosCiviles.first),
             ),
           ),
-          _field(
-            _regCorreoCtrl,
-            'Correo electrónico (ej. usuario@gmail.com) *',
-            keyboard: TextInputType.emailAddress,
-            inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
-            validator: (v) => (v == null || !AppFormatters.isStrictEmail(v))
-                ? 'Correo inválido: usa un dominio válido sin errores de dedo'
-                : null,
+            ],
           ),
+          _sectionCard(
+            title: '3. Contacto e Información Laboral',
+            subtitle: 'Validación instantánea de correo único, teléfonos e ingresos',
+            icon: Icons.work_outline_rounded,
+            cs: cs,
+            tt: tt,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  key: _regCorreoFieldKey,
+                  controller: _regCorreoCtrl,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  keyboardType: TextInputType.emailAddress,
+                  inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
+                  decoration: InputDecoration(
+                    labelText: 'Correo electrónico (ej. usuario@gmail.com) *',
+                    border: const OutlineInputBorder(),
+                    helperText: _correoChecking
+                        ? 'Verificando disponibilidad en base de datos...'
+                        : (_correoDisponibleOk && _correoDuplicadoMsg == null
+                            ? 'Correo electrónico disponible'
+                            : null),
+                    helperStyle: TextStyle(
+                      color: _correoDisponibleOk ? Colors.green.shade700 : cs.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    suffixIcon: _correoChecking
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : (_correoDuplicadoMsg != null
+                            ? Icon(Icons.error_outline_rounded, color: cs.error)
+                            : (_correoDisponibleOk
+                                ? Icon(Icons.check_circle_outline_rounded, color: Colors.green.shade700)
+                                : null)),
+                  ),
+                  onChanged: _onRegCorreoChanged,
+                  validator: (v) {
+                    if (v == null || !AppFormatters.isStrictEmail(v)) {
+                      return 'Correo inválido: usa un dominio válido sin errores de dedo';
+                    }
+                    if (_correoDuplicadoMsg != null) {
+                      return _correoDuplicadoMsg;
+                    }
+                    return null;
+                  },
+                ),
+              ),
           _field(
             _telMovilCtrl,
             'Teléfono móvil (10 dígitos) *',
@@ -1133,7 +1282,7 @@ class _AuthScreenState extends State<AuthScreen> {
             },
           ),
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 16),
             child: DropdownButtonFormField<String>(
               initialValue: _profesionSel != null &&
                       (_profesionSel == '__OTRA__' || _profesionesOpts.contains(_profesionSel))
@@ -1174,7 +1323,7 @@ class _AuthScreenState extends State<AuthScreen> {
             validator: _minLenValidator('Empresa', 3, max: 80),
           ),
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 16),
             child: DropdownButtonFormField<double>(
               initialValue: _rangosIngresoOpts.any((r) => r.valor == _rangoIngresoValor)
                   ? _rangoIngresoValor
@@ -1194,43 +1343,56 @@ class _AuthScreenState extends State<AuthScreen> {
                   setState(() => _rangoIngresoValor = val ?? _rangosIngresoOpts.first.valor),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: TextFormField(
-              controller: _regPwdCtrl,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
-              obscureText: _obscureRegPwd,
-              inputFormatters: [NoWhitespaceFormatter(maxLength: 72)],
-              decoration: InputDecoration(
-                labelText: 'Contraseña (8-72 chars, mayús/minús/número) *',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscureRegPwd = !_obscureRegPwd),
-                  icon: Icon(
-                    _obscureRegPwd ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+            ],
+          ),
+          _sectionCard(
+            title: '4. Seguridad de la Cuenta',
+            subtitle: 'Contraseña de acceso a la plataforma',
+            icon: Icons.lock_outline_rounded,
+            cs: cs,
+            tt: tt,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  controller: _regPwdCtrl,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  obscureText: _obscureRegPwd,
+                  inputFormatters: [NoWhitespaceFormatter(maxLength: 72)],
+                  decoration: InputDecoration(
+                    labelText: 'Contraseña (8-72 chars, mayús/minús/número) *',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(() => _obscureRegPwd = !_obscureRegPwd),
+                      icon: Icon(
+                        _obscureRegPwd ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                      ),
+                    ),
                   ),
+                  validator: (v) {
+                    if (v == null || v.length < 8 || v.length > 72) {
+                      return 'Contraseña requiere entre 8 y 72 caracteres';
+                    }
+                    if (!_pwdNoSpacesRe.hasMatch(v)) {
+                      return 'Incluye mayúscula, minúscula y número sin espacios';
+                    }
+                    return null;
+                  },
                 ),
               ),
-              validator: (v) {
-                if (v == null || v.length < 8 || v.length > 72) {
-                  return 'Contraseña requiere entre 8 y 72 caracteres';
-                }
-                if (!_pwdNoSpacesRe.hasMatch(v)) {
-                  return 'Incluye mayúscula, minúscula y número sin espacios';
-                }
-                return null;
-              },
-            ),
+            ],
           ),
-          Text(
-            'Domicilio (ingresa Código Postal para autocompletar)',
-            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: TextFormField(
-              controller: _cpCtrl,
+          _sectionCard(
+            title: '5. Domicilio Actual',
+            subtitle: 'Ingresa tu Código Postal de 5 dígitos para autocompletar',
+            icon: Icons.location_on_outlined,
+            cs: cs,
+            tt: tt,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  controller: _cpCtrl,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               keyboardType: TextInputType.number,
               inputFormatters: [
@@ -1363,6 +1525,9 @@ class _AuthScreenState extends State<AuthScreen> {
               onChanged: (val) => setState(() => _pais = val ?? _paisesOpts.first),
             ),
           ),
+            ],
+          ),
+          const SizedBox(height: 4),
           FilledButton.icon(
             onPressed: _loading ? null : _submitRegister,
             icon: _loading
@@ -1379,6 +1544,67 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  Widget _sectionCard({
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+    required ColorScheme cs,
+    required TextTheme tt,
+    String? subtitle,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.75)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 18, color: cs.primary),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: cs.primary,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle,
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ...children,
+        ],
+      ),
+    );
+  }
+
   Widget _field(
     TextEditingController ctrl,
     String label, {
@@ -1389,7 +1615,7 @@ class _AuthScreenState extends State<AuthScreen> {
     VoidCallback? onChangedCustom,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 16),
       child: TextFormField(
         controller: ctrl,
         autovalidateMode: AutovalidateMode.onUserInteraction,

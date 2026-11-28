@@ -101,6 +101,9 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
   const [nacionalidad, setNacionalidad] = useState(initialCliente?.nacionalidad || 'Mexicano');
   const [estadoCivil, setEstadoCivil] = useState(initialCliente?.estadoCivil || 'Soltero');
   const [correo, setCorreo] = useState(initialCliente?.correo || '');
+  const [correoCheckLoading, setCorreoCheckLoading] = useState(false);
+  const [correoDuplicadoMsg, setCorreoDuplicadoMsg] = useState('');
+  const [correoDisponibleOk, setCorreoDisponibleOk] = useState(false);
   const [telefonoMovil, setTelefonoMovil] = useState(initialCliente?.telefonoMovil || '');
   const [telefonoAlternativo, setTelefonoAlternativo] = useState(
     initialCliente?.telefonoAlternativo || '',
@@ -242,6 +245,54 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
     [nombre, segundoNombre, tercerNombre],
   );
 
+  // Verificacion en tiempo real de correo duplicado contra base de datos
+  useEffect(() => {
+    const correoClean = sanitizeNoSpaces(correo, 100).toLowerCase();
+    const initialCorreoNorm = (initialCliente?.correo || '').trim().toLowerCase();
+
+    if (!correoClean || !isStrictEmail(correoClean) || (isEdit && correoClean === initialCorreoNorm)) {
+      setCorreoCheckLoading(false);
+      setCorreoDuplicadoMsg('');
+      setCorreoDisponibleOk(false);
+      return;
+    }
+
+    let active = true;
+    setCorreoCheckLoading(true);
+    setCorreoDuplicadoMsg('');
+    setCorreoDisponibleOk(false);
+
+    const timer = window.setTimeout(() => {
+      api
+        .verificarCorreoDisponible(correoClean)
+        .then((res) => {
+          if (!active) return;
+          if (res.registrado) {
+            setCorreoDuplicadoMsg(
+              res.mensaje || 'Este correo electrónico ya está registrado en la base de datos.',
+            );
+            setCorreoDisponibleOk(false);
+          } else if (res.disponible) {
+            setCorreoDuplicadoMsg('');
+            setCorreoDisponibleOk(true);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setCorreoDuplicadoMsg('');
+          setCorreoDisponibleOk(false);
+        })
+        .finally(() => {
+          if (active) setCorreoCheckLoading(false);
+        });
+    }, 380);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [correo, isEdit, initialCliente]);
+
   const prefijoEsperado = useMemo(() => {
     const fechaBase = isEdit ? initialCliente?.fechaNacimiento || '' : fechaNacimiento;
     return calcularPrefijoRfcCurp(nombresCombinados, apellidoPaterno, apellidoMaterno, fechaBase);
@@ -365,6 +416,8 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
       errors.correo = 'El correo es obligatorio.';
     } else if (!isStrictEmail(correoClean)) {
       errors.correo = 'Ingresa un correo con dominio real válido (ej. @gmail.com, @empresa.mx).';
+    } else if (correoDuplicadoMsg) {
+      errors.correo = correoDuplicadoMsg;
     }
 
     if (telefonoMovil.length !== 10) {
@@ -436,6 +489,7 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
     rfc,
     prefijoEsperado,
     correo,
+    correoDuplicadoMsg,
     telefonoMovil,
     telefonoAlternativo,
     profesionSelect,
@@ -496,6 +550,23 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
     const patClean = apellidoPaterno.trim();
     const matClean = apellidoMaterno.trim();
     const correoClean = sanitizeNoSpaces(correo, 100);
+    const initialCorreoNorm = (initialCliente?.correo || '').trim().toLowerCase();
+
+    if (!correoDisponibleOk && (!isEdit || correoClean.toLowerCase() !== initialCorreoNorm)) {
+      try {
+        const dupCheck = await api.verificarCorreoDisponible(correoClean.toLowerCase());
+        if (dupCheck.registrado) {
+          const msg = dupCheck.mensaje || 'Este correo electrónico ya está registrado en la base de datos.';
+          setCorreoDuplicadoMsg(msg);
+          setLocalError(msg);
+          return;
+        }
+        setCorreoDisponibleOk(true);
+      } catch {
+        // Fallback: el backend validara tambien al enviar
+      }
+    }
+
     const curpClean = sanitizeNoSpaces(curp, 18).toUpperCase();
     const rfcClean = sanitizeNoSpaces(rfc, 13).toUpperCase();
 
@@ -616,10 +687,11 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
             )}
 
             {/* Datos personales */}
-            <h6 className="text-uppercase text-primary fw-bold small mb-2">
-              <i className="bi bi-person-vcard me-1" /> Datos Personales e Identidad
-            </h6>
-            <div className="row g-3 mb-4">
+            <div className="p-3 rounded-3 border bg-body-tertiary mb-4">
+              <h6 className="text-uppercase text-primary fw-bold small mb-3">
+                <i className="bi bi-person-vcard me-1" /> Datos Personales e Identidad
+              </h6>
+              <div className="row g-3">
               <div className="col-md-3">
                 <label className="form-label small fw-semibold">Nombre (mín. 3 letras) *</label>
                 <input
@@ -868,25 +940,47 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   </select>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Contacto y Laboral */}
-            <h6 className="text-uppercase text-primary fw-bold small mb-2">
-              <i className="bi bi-briefcase me-1" /> Contacto e Información Laboral
-            </h6>
-            <div className="row g-3 mb-4">
-              <div className="col-md-4">
-                <label className="form-label small fw-semibold">Correo Electrónico *</label>
-                <input
-                  type="email"
-                  className={`form-control ${(correo.length > 0 || submitted) && fieldErrors.correo ? 'is-invalid' : ''}`}
-                  value={correo}
-                  onChange={(e) => setCorreo(sanitizeNoSpaces(e.target.value, 100))}
-                  placeholder="ejemplo@gmail.com"
-                  maxLength={100}
-                />
-                <FieldError show={correo.length > 0 || submitted} msg={fieldErrors.correo} />
-              </div>
+            <div className="p-3 rounded-3 border bg-body-tertiary mb-4">
+              <h6 className="text-uppercase text-primary fw-bold small mb-3">
+                <i className="bi bi-briefcase me-1" /> Contacto, Cuenta e Información Laboral
+              </h6>
+              <div className="row g-3">
+                <div className="col-md-4">
+                  <label className="form-label small fw-semibold d-flex justify-content-between align-items-center">
+                    <span>Correo Electrónico *</span>
+                    {correoCheckLoading && (
+                      <span className="text-primary fw-normal" style={{ fontSize: '0.75rem' }}>
+                        <span className="spinner-border spinner-border-sm me-1" style={{ width: '0.7rem', height: '0.7rem' }} />
+                        Verificando...
+                      </span>
+                    )}
+                    {!correoCheckLoading && correoDisponibleOk && !fieldErrors.correo && (
+                      <span className="text-success fw-semibold" style={{ fontSize: '0.75rem' }}>
+                        <i className="bi bi-check-circle-fill me-1" />
+                        Disponible
+                      </span>
+                    )}
+                    {!correoCheckLoading && correoDuplicadoMsg && (
+                      <span className="text-danger fw-semibold" style={{ fontSize: '0.75rem' }}>
+                        <i className="bi bi-x-circle-fill me-1" />
+                        Ya registrado
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="email"
+                    className={`form-control ${(correo.length > 0 || submitted) && fieldErrors.correo ? 'is-invalid' : correoDisponibleOk && !correoCheckLoading ? 'is-valid' : ''}`}
+                    value={correo}
+                    onChange={(e) => setCorreo(sanitizeNoSpaces(e.target.value, 100))}
+                    placeholder="ejemplo@gmail.com"
+                    maxLength={100}
+                  />
+                  <FieldError show={correo.length > 0 || submitted} msg={fieldErrors.correo} />
+                </div>
 
               <div className="col-md-2">
                 <label className="form-label small fw-semibold">Tel. Móvil (10) *</label>
@@ -1000,13 +1094,15 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   />
                 </div>
               )}
+              </div>
             </div>
 
             {/* Domicilio */}
-            <h6 className="text-uppercase text-primary fw-bold small mb-2">
-              <i className="bi bi-geo-alt me-1" /> Domicilio (Ingresa tu Código Postal para autocompletar)
-            </h6>
-            <div className="row g-3">
+            <div className="p-3 rounded-3 border bg-body-tertiary mb-2">
+              <h6 className="text-uppercase text-primary fw-bold small mb-3">
+                <i className="bi bi-geo-alt me-1" /> Domicilio (Ingresa tu Código Postal para autocompletar)
+              </h6>
+              <div className="row g-3">
               <div className="col-md-3">
                 <label className="form-label small fw-semibold">Código Postal (5 dígitos) *</label>
                 <div className="input-group">
@@ -1168,6 +1264,7 @@ export const ClienteFormModal: React.FC<ClienteFormModalProps> = ({
                   onBlur={() => setNumeroInterior((v) => v.trim())}
                   maxLength={20}
                 />
+              </div>
               </div>
             </div>
           </div>

@@ -3,11 +3,16 @@ package com.proyecto.servicios.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.proyecto.servicios.model.catalogo.CodigoPostalResponse;
+import com.proyecto.servicios.model.catalogo.CorreoCheckResponse;
 import com.proyecto.servicios.model.catalogo.RegistroCatalogosResponse;
 import com.proyecto.servicios.model.catalogo.RegistroCatalogosResponse.EntidadFederativaItem;
 import com.proyecto.servicios.model.catalogo.RegistroCatalogosResponse.RangoIngresoItem;
 import com.proyecto.servicios.repositorys.sf.CatNacionalidadRepository;
 import com.proyecto.servicios.repositorys.sf.CatPaisRepository;
+import com.proyecto.servicios.repositorys.sf.ClienteRepository;
+import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
+import com.proyecto.servicios.util.EmailDomainValidator;
+import com.proyecto.servicios.util.HashUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -182,6 +187,24 @@ public class RegistroCatalogoService {
 
     private final AtomicReference<List<String>> cachePaises = new AtomicReference<>();
     private final Map<String, CodigoPostalResponse> cacheCodigosPostales = new ConcurrentHashMap<>();
+
+    @Autowired(required = false)
+    private ClienteRepository clienteRepository;
+
+    @Autowired(required = false)
+    private UsuarioRepository usuarioRepository;
+
+    @Autowired(required = false)
+    private HashUtil hashUtil;
+
+    public void setRepositoriosCorreo(
+            ClienteRepository clienteRepository,
+            UsuarioRepository usuarioRepository,
+            HashUtil hashUtil) {
+        this.clienteRepository = clienteRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.hashUtil = hashUtil;
+    }
 
     @Autowired
     public RegistroCatalogoService(
@@ -472,5 +495,44 @@ public class RegistroCatalogoService {
                 .map(String::trim)
                 .findFirst()
                 .orElse("");
+    }
+
+    public CorreoCheckResponse verificarCorreoDisponible(String rawCorreo) {
+        String correo = rawCorreo == null ? "" : rawCorreo.trim().toLowerCase(Locale.ROOT);
+        if (correo.isBlank() || !EmailDomainValidator.esCorreoConDominioValido(correo)) {
+            return new CorreoCheckResponse(
+                    1,
+                    "Ingresa un correo electrónico con formato y dominio válido.",
+                    correo,
+                    false,
+                    false
+            );
+        }
+
+        boolean enClientes = clienteRepository != null
+                && (clienteRepository.existsByCorreoIgnoreCase(correo) || clienteRepository.existsByCorreo(correo));
+
+        boolean enUsuarios = false;
+        if (usuarioRepository != null && hashUtil != null) {
+            enUsuarios = usuarioRepository.findByCorreoHash(hashUtil.sha256(correo)).isPresent();
+        }
+
+        boolean registrado = enClientes || enUsuarios;
+        if (registrado) {
+            return new CorreoCheckResponse(
+                    0,
+                    "Este correo electrónico ya está registrado en la base de datos.",
+                    correo,
+                    true,
+                    false
+            );
+        }
+        return new CorreoCheckResponse(
+                0,
+                "Correo electrónico disponible.",
+                correo,
+                false,
+                true
+        );
     }
 }

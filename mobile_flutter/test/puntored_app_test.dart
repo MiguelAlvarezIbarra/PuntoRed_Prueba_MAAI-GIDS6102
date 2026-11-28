@@ -932,5 +932,54 @@ void main() {
       expect(res.municipio, 'Dolores Hidalgo');
       expect(res.colonias, containsAll(['15 de Septiembre', 'Ciudad Dolores Hidalgo']));
     });
+
+    test('ApiService.verificarCorreoDisponible detecta correo duplicado y disponible', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.path, '/api/catalogos-registro/verificar-correo');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final correo = (body['correo'] ?? '').toString().toLowerCase();
+        if (correo == 'repetido@gmail.com') {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'codigo': 0,
+                'mensaje': 'Este correo electrónico ya está registrado en la base de datos.',
+                'correo': correo,
+                'registrado': true,
+                'disponible': false,
+              }),
+            ),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'codigo': 0,
+              'mensaje': 'Correo electrónico disponible.',
+              'correo': correo,
+              'registrado': false,
+              'disponible': true,
+            }),
+          ),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final api = ApiService(
+        client: mockClient,
+        initialBaseUrl: 'https://puntored-prueba-maai-gids6102.onrender.com',
+      );
+      final dup = await api.verificarCorreoDisponible('REPETIDO@gmail.com');
+      expect(dup.registrado, isTrue);
+      expect(dup.disponible, isFalse);
+      expect(dup.mensaje, contains('ya está registrado'));
+
+      final ok = await api.verificarCorreoDisponible('nuevo.cliente@gmail.com');
+      expect(ok.registrado, isFalse);
+      expect(ok.disponible, isTrue);
+    });
   });
 }
