@@ -5,6 +5,7 @@ import { AuthPage } from './pages/AuthPage';
 import { ClientesPage } from './pages/ClientesPage';
 import { CuentasPage } from './pages/CuentasPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { GoogleAuthenticatorPage } from './pages/GoogleAuthenticatorPage';
 import { HistorialPage } from './pages/HistorialPage';
 import { PagosPage } from './pages/PagosPage';
 import { ProductosPage } from './pages/ProductosPage';
@@ -70,6 +71,8 @@ const NAV_ITEMS: NavItem[] = [
 const AppShell: React.FC = () => {
   const {
     session,
+    pendingTotpSetup,
+    pendingTotpVerify,
     isAdmin,
     theme,
     apiBaseUrl,
@@ -84,6 +87,9 @@ const AppShell: React.FC = () => {
   const [showEnvModal, setShowEnvModal] = useState(false);
 
   if (!session) {
+    if (pendingTotpSetup || pendingTotpVerify) {
+      return <GoogleAuthenticatorPage />;
+    }
     return <AuthPage />;
   }
 

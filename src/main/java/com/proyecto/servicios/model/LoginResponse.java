@@ -15,4 +15,9 @@ public class LoginResponse extends GenericResponse {
     private Long expiraEnSegundos;
     private boolean totpRequerido;
     private boolean totpActivo;
+    private boolean totpConfiguracionRequerida;
+    private String setupToken;
+    private String secretoManual;
+    private String otpauthUri;
+    private String cuenta;
 }
