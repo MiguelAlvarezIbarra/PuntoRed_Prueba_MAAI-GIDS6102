@@ -844,6 +844,33 @@ class PuntoredServicesTest {
                 .contains("800 710 5687");
         org.mockito.Mockito.verify(correoSvcMock, org.mockito.Mockito.times(2))
                 .enviarComprobantePago(eq("ana@correo.com"), eq("Ana"), any());
+
+        // 8. Pago autorizado con Google Authenticator (TOTP_AUTHENTICATOR)
+        var totpUtil = new com.proyecto.servicios.util.TotpUtil();
+        String secretoTotp = totpUtil.generarSecretoBase32();
+        Usuario usrTotp = new Usuario();
+        usrTotp.setId(2);
+        usrTotp.setTotpActivo(true);
+        usrTotp.setTotpSecretCifrado(cryptoUtil.cifrar(secretoTotp));
+        when(usuarioRepository.findByCliente_Id(10)).thenReturn(Optional.of(usrTotp));
+
+        PagoPuntoredRequest reqTotp = construirPagoRequest(valSim, new BigDecimal("20.00"));
+        reqTotp.setIdConvenio("133");
+        reqTotp.setCodigoProducto("582");
+        reqTotp.setNombreServicio("Telcel");
+        reqTotp.setNombreProducto("Telcel $20");
+        reqTotp.setReferencia1("5512345678");
+        reqTotp.setSimularPago(true);
+        reqTotp.setUsarRespaldoSimulado(true);
+        reqTotp.setResultadoSimulado("1");
+        reqTotp.setMetodo2fa("TOTP_AUTHENTICATOR");
+        reqTotp.setPin2fa("000000");
+        assertThatThrownBy(() -> pagoMx.realizarPago(reqTotp, owner))
+                .isInstanceOf(ValidacionException.class);
+
+        reqTotp.setPin2fa(totpUtil.generarCodigoEnInstante(secretoTotp, java.time.Instant.now().getEpochSecond()));
+        PagoPuntoredResponse resTotp = pagoMx.realizarPago(reqTotp, owner);
+        assertThat(resTotp.getEstado()).isEqualTo("EXITOSA");
     }
 
     private PuntoredHttpResult okResult(String json) throws Exception {

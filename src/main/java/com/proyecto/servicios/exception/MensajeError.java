@@ -72,6 +72,8 @@ public enum MensajeError {
     PIN_2FA_NO_SOLICITADO(16, "Código 16: No existe un PIN 2FA activo para este cliente. Solicite primero el envío del PIN al correo", HttpStatus.BAD_REQUEST),
     PIN_2FA_EXPIRADO(16, "Código 16: El PIN de autenticación 2FA ha expirado. Solicite uno nuevo", HttpStatus.BAD_REQUEST),
     PIN_2FA_INVALIDO(16, "Código 16: El PIN de autenticación 2FA es incorrecto", HttpStatus.BAD_REQUEST),
+    TOTP_NO_CONFIGURADO(16, "Código 16: No tienes Google Authenticator activado. Vincúlalo primero desde Seguridad en Inicio", HttpStatus.BAD_REQUEST),
+    TOTP_INVALIDO(16, "Código 16: El código de Google Authenticator es incorrecto o ya expiró", HttpStatus.BAD_REQUEST),
     SENTX_CIFRADO_INVALIDO(17, "Código 17: No se pudo verificar el cifrado de la petición SenTx con el token", HttpStatus.BAD_REQUEST),
 
     // Integracion con GestoPago (Códigos 20 a 24)

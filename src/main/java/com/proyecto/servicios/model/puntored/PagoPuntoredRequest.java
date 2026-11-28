@@ -91,7 +91,7 @@ public class PagoPuntoredRequest {
     private Boolean confirmacionExplicita;
 
     /**
-     * Metodo 2FA opcional: "PIN_CORREO" (predeterminado) o "BIOMETRIA_MOVIL".
+     * Metodo 2FA opcional: "PIN_CORREO" (predeterminado), "BIOMETRIA_MOVIL" o "TOTP_AUTHENTICATOR".
      */
     private String metodo2fa;
 
@@ -124,7 +124,7 @@ public class PagoPuntoredRequest {
     private String pin2fa;
 
     @JsonIgnore
-    @AssertTrue(message = "Código 1: El PIN de autenticación 2FA es obligatorio cuando el método es PIN por correo")
+    @AssertTrue(message = "Código 1: Se requiere código 2FA de 6 dígitos (Correo o Google Authenticator)")
     public boolean isAutorizacion2faValida() {
         if ("BIOMETRIA_MOVIL".equalsIgnoreCase(metodo2fa != null ? metodo2fa.trim() : "")) {
             return Boolean.TRUE.equals(biometriaVerificada);

@@ -13,4 +13,6 @@ public class LoginResponse extends GenericResponse {
     private String jwt;
     // segundos de vida del token / de la sesion antes de expirar por inactividad
     private Long expiraEnSegundos;
+    private boolean totpRequerido;
+    private boolean totpActivo;
 }

@@ -3,7 +3,6 @@ import { AlertBanner, type AlertBannerState } from '../components/AlertBanner';
 import { ServiceLogo } from '../components/ServiceLogo';
 import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
-import { verifyWithDevicePrompt } from '../services/deviceAuthService';
 import type {
   AppSection,
   CatalogoServicioItem,
@@ -30,7 +29,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   prefillServicio,
   onNavigate,
 }) => {
-  const { session, deviceAuthStatus, usarRespaldoSimulado, setUsarRespaldoSimulado } = useAuth();
+  const { totpStatus, usarRespaldoSimulado, setUsarRespaldoSimulado } = useAuth();
   const [cuentas, setCuentas] = useState<CuentaData[]>([]);
   const [servicios, setServicios] = useState<CatalogoServicioItem[]>([]);
   const [servicioBusqueda, setServicioBusqueda] = useState('');
@@ -48,13 +47,13 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   const [validacion, setValidacion] = useState<ValidacionReferenciaResponse | null>(null);
   const [validatingRef, setValidatingRef] = useState(false);
 
-  // Paso 3: Monto, confirmacion explicita y 2FA (Equipo o Correo)
+  // Paso 3: Monto, confirmacion explicita y 2FA (Google Authenticator o PIN Correo)
   const [monto, setMonto] = useState(
     prefillServicio?.precioSugerido ? String(prefillServicio.precioSugerido) : '',
   );
   const [codigoRegistroSeleccionado, setCodigoRegistroSeleccionado] = useState('');
   const [confirmacionExplicita, setConfirmacionExplicita] = useState(false);
-  const [useDevice2fa, setUseDevice2fa] = useState(deviceAuthStatus.platformAvailable);
+  const [useAuthenticator2fa, setUseAuthenticator2fa] = useState(totpStatus.activo);
   const [pinSolicitado, setPinSolicitado] = useState<Pin2faResponse | null>(null);
   const [pin2fa, setPin2fa] = useState('');
   const [resultadoSimulado, setResultadoSimulado] = useState<'1' | '-1'>('1');
@@ -67,8 +66,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   const [alert, setAlert] = useState<AlertBannerState | null>(null);
 
   useEffect(() => {
-    setUseDevice2fa(deviceAuthStatus.platformAvailable);
-  }, [deviceAuthStatus.platformAvailable]);
+    setUseAuthenticator2fa(totpStatus.activo);
+  }, [totpStatus.activo]);
 
   const serviciosFiltradosSelect = useMemo(() => {
     const q = servicioBusqueda.trim().toLowerCase();
@@ -318,15 +317,21 @@ export const PagosPage: React.FC<PagosPageProps> = ({
       });
       return;
     }
-    if (!useDevice2fa && !/^\d{6}$/.test(pin2fa.trim())) {
-      setAlert({ type: 'warning', title: 'PIN 2FA requerido', message: 'Ingresa el PIN de 6 dígitos enviado a tu correo.' });
-      return;
-    }
-    if (useDevice2fa && !deviceAuthStatus.platformAvailable) {
+    if (useAuthenticator2fa && !totpStatus.activo) {
       setAlert({
         type: 'warning',
-        title: 'Verificación de equipo no disponible',
-        message: 'Configura Windows Hello / PIN en tu computadora o cambia el método 2FA a Correo.',
+        title: 'Google Authenticator sin vincular',
+        message: 'Activa Google Authenticator en Inicio → Seguridad o cambia el método a Correo (PIN).',
+      });
+      return;
+    }
+    if (!/^\d{6}$/.test(pin2fa.trim())) {
+      setAlert({
+        type: 'warning',
+        title: useAuthenticator2fa ? 'Código Authenticator requerido' : 'PIN 2FA requerido',
+        message: useAuthenticator2fa
+          ? 'Ingresa el código de 6 dígitos generado por Google Authenticator.'
+          : 'Ingresa el PIN de 6 dígitos enviado a tu correo.',
       });
       return;
     }
@@ -341,10 +346,6 @@ export const PagosPage: React.FC<PagosPageProps> = ({
     setPaying(true);
     setAlert(null);
     try {
-      if (useDevice2fa) {
-        await verifyWithDevicePrompt(session?.correo || '');
-      }
-
       const montoNum = Number.parseFloat(monto);
       const aval = validacion.camposAdicionalesAval || {};
       const res = await api.realizarPagoPuntored({
@@ -374,12 +375,11 @@ export const PagosPage: React.FC<PagosPageProps> = ({
         accountDataAcredited: aval.accountDataAcredited || undefined,
         additionalCompanyCode: aval.additionalCompanyCode || undefined,
         confirmacionExplicita: true,
-        metodo2fa: useDevice2fa ? 'BIOMETRIA_MOVIL' : 'PIN_CORREO',
-        biometriaVerificada: useDevice2fa ? true : undefined,
+        metodo2fa: useAuthenticator2fa ? 'TOTP_AUTHENTICATOR' : 'PIN_CORREO',
         usarRespaldoSimulado,
         resultadoSimulado: usarRespaldoSimulado ? resultadoSimulado : undefined,
         leyendaProducto: servicio.leyenda || servicio.descripcion || undefined,
-        pin2fa: useDevice2fa ? undefined : sanitizeDigitsOnly(pin2fa, 6),
+        pin2fa: sanitizeDigitsOnly(pin2fa, 6),
       });
 
       setResultadoPago(res);
@@ -820,24 +820,31 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   <div className="btn-group w-100" role="group">
                     <button
                       type="button"
-                      className={`btn btn-sm ${useDevice2fa ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setUseDevice2fa(true)}
+                      className={`btn btn-sm ${useAuthenticator2fa ? 'btn-primary' : 'btn-outline-primary'}`}
+                      onClick={() => {
+                        setUseAuthenticator2fa(true);
+                        setPin2fa('');
+                        setPinSolicitado(null);
+                      }}
                     >
-                      <i className="bi bi-laptop me-1" />
-                      Equipo / PC
+                      <i className="bi bi-qr-code-scan me-1" />
+                      Google Authenticator
                     </button>
                     <button
                       type="button"
-                      className={`btn btn-sm ${!useDevice2fa ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setUseDevice2fa(false)}
+                      className={`btn btn-sm ${!useAuthenticator2fa ? 'btn-primary' : 'btn-outline-primary'}`}
+                      onClick={() => {
+                        setUseAuthenticator2fa(false);
+                        setPin2fa('');
+                      }}
                     >
                       <i className="bi bi-envelope-check me-1" />
                       Correo (PIN)
                     </button>
                   </div>
                   <div className="form-text">
-                    {useDevice2fa
-                      ? 'Solicitará tu contraseña, PIN o huella de Windows Hello al confirmar.'
+                    {useAuthenticator2fa
+                      ? 'Valida el pago con el código TOTP de 6 dígitos de Google Authenticator.'
                       : 'Enviará y validará un código PIN de 6 dígitos en tu correo.'}
                   </div>
                 </div>
@@ -880,27 +887,55 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 </div>
 
                 <div className="col-md-6">
-                  {useDevice2fa ? (
-                    <div
-                      className={`p-3 rounded-3 border h-100 d-flex align-items-center gap-2 small ${
-                        deviceAuthStatus.platformAvailable
-                          ? 'border-primary bg-primary bg-opacity-10'
-                          : 'border-warning bg-warning bg-opacity-10'
-                      }`}
-                    >
-                      <i
-                        className={`bi ${
-                          deviceAuthStatus.platformAvailable
-                            ? 'bi-shield-check text-primary fs-5'
-                            : 'bi-exclamation-triangle text-warning fs-5'
-                        }`}
-                      />
-                      <span>
-                        {deviceAuthStatus.platformAvailable
-                          ? 'Al confirmar el pago se abrirá Windows Hello para pedir la contraseña, PIN o huella del equipo.'
-                          : 'Tu computadora o navegador actual no reporta Windows Hello activo; cambia a Correo (PIN) o usa HTTPS/localhost.'}
-                      </span>
-                    </div>
+                  {useAuthenticator2fa ? (
+                    totpStatus.activo ? (
+                      <>
+                        <label className="form-label fw-semibold">
+                          Código Google Authenticator (6 dígitos)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          className="form-control font-monospace text-center fw-bold"
+                          placeholder="000000"
+                          value={pin2fa}
+                          onChange={(e) => setPin2fa(sanitizeDigitsOnly(e.target.value, 6))}
+                        />
+                        <div className="form-text text-primary">
+                          Abre Google Authenticator en tu teléfono e ingresa el código de PuntoRed.
+                        </div>
+                      </>
+                    ) : (
+                      <div className="p-3 rounded-3 border border-warning bg-warning bg-opacity-10 small">
+                        <div className="fw-semibold mb-1">
+                          <i className="bi bi-exclamation-triangle text-warning me-1" />
+                          Google Authenticator aún no está vinculado en tu cuenta
+                        </div>
+                        <div className="text-body-secondary mb-2">
+                          Escanea el código QR desde Inicio → Seguridad o usa PIN por correo para
+                          este pago.
+                        </div>
+                        <div className="d-flex flex-wrap gap-2">
+                          {onNavigate && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() => onNavigate('dashboard')}
+                            >
+                              Ir a vincular QR
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={() => setUseAuthenticator2fa(false)}
+                          >
+                            Usar Correo (PIN)
+                          </button>
+                        </div>
+                      </div>
+                    )
                   ) : (
                     <>
                       <label className="form-label fw-semibold">PIN 2FA de verificación</label>
@@ -983,8 +1018,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 disabled={
                   paying ||
                   !confirmacionExplicita ||
-                  (!useDevice2fa && !pin2fa) ||
-                  (useDevice2fa && !deviceAuthStatus.platformAvailable)
+                  pin2fa.trim().length !== 6 ||
+                  (useAuthenticator2fa && !totpStatus.activo)
                 }
               >
                 {paying ? (
@@ -1243,7 +1278,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                       {!usarRespaldoSimulado
                         ? 'Solo API Real (GestoPago)'
                         : 'Oficial + Respaldo IP (Fallback)'}{' '}
-                      · {useDevice2fa ? 'Equipo (Windows Hello)' : 'PIN Correo'}
+                      · {useAuthenticator2fa ? 'Google Authenticator' : 'PIN Correo'}
                     </strong>
                   </div>
                 </div>

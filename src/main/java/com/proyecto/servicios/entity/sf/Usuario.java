@@ -66,6 +66,14 @@ public class Usuario {
     @Column(name = "pin_2fa_expiracion")
     private LocalDateTime pin2faExpiracion;
 
+    // Secreto TOTP (Google Authenticator) cifrado con AES-GCM
+    @Column(name = "totp_secret_cifrado", columnDefinition = "TEXT")
+    private String totpSecretCifrado;
+
+    // true cuando el usuario ya verifico Google Authenticator al menos una vez
+    @Column(name = "totp_activo", nullable = false)
+    private Boolean totpActivo = false;
+
     @PrePersist
     public void prePersist() {
         if (sesionActiva == null) {
@@ -73,6 +81,9 @@ public class Usuario {
         }
         if (rol == null) {
             rol = 2;
+        }
+        if (totpActivo == null) {
+            totpActivo = false;
         }
     }
 }
