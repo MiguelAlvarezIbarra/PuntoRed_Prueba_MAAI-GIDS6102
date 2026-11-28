@@ -852,7 +852,6 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget _buildRegisterForm(TextTheme tt, ColorScheme cs, String prefixHint) {
     return Form(
       key: _regFormKey,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1199,6 +1198,7 @@ class _AuthScreenState extends State<AuthScreen> {
             padding: const EdgeInsets.only(bottom: 14),
             child: TextFormField(
               controller: _regPwdCtrl,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               obscureText: _obscureRegPwd,
               inputFormatters: [NoWhitespaceFormatter(maxLength: 72)],
               decoration: InputDecoration(
@@ -1231,6 +1231,7 @@ class _AuthScreenState extends State<AuthScreen> {
             padding: const EdgeInsets.only(bottom: 12),
             child: TextFormField(
               controller: _cpCtrl,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               keyboardType: TextInputType.number,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
@@ -1282,6 +1283,7 @@ class _AuthScreenState extends State<AuthScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: DropdownButtonFormField<String>(
+                key: ValueKey('reg-colonia-${_cpCtrl.text}-${_coloniasDisponibles.length}'),
                 initialValue: (_coloniaSel == '__OTRA__' || _coloniasDisponibles.contains(_coloniaSel))
                     ? _coloniaSel
                     : _coloniasDisponibles.first,
@@ -1390,6 +1392,7 @@ class _AuthScreenState extends State<AuthScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         controller: ctrl,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         keyboardType: keyboard,
         textCapitalization: caps,
         inputFormatters: inputFormatters,
