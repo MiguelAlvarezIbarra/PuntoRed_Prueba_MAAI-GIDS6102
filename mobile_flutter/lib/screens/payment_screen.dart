@@ -49,6 +49,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool _procesando = false;
   bool _consultandoEstado = false;
   String? _error;
+  String _resultadoSimulado = '1';
   late bool _lastRespaldoSetting;
 
   @override
@@ -686,6 +687,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
         'additionalCompanyCode': aval['additionalCompanyCode'],
       'confirmacionExplicita': true,
       'usarRespaldoSimulado': widget.appState.usarRespaldoSimulado,
+      if (widget.appState.usarRespaldoSimulado)
+        'resultadoSimulado': _resultadoSimulado,
+      if ((srv.leyenda ?? srv.descripcion ?? '').isNotEmpty)
+        'leyendaProducto': srv.leyenda ?? srv.descripcion,
     };
 
     try {
@@ -1150,6 +1155,31 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
+                if (widget.appState.usarRespaldoSimulado) ...[
+                  Text(
+                    'Escenario en caso de simulación (-1 / 1)',
+                    style: tt.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: '1',
+                        label: Text('1 · Aceptada'),
+                        icon: Icon(Icons.check_circle_outline, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: '-1',
+                        label: Text('-1 · Rechazada'),
+                        icon: Icon(Icons.cancel_outlined, size: 16),
+                      ),
+                    ],
+                    selected: {_resultadoSimulado},
+                    onSelectionChanged: (sel) =>
+                        setState(() => _resultadoSimulado = sel.first),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   key: const ValueKey('openConfirmPaymentButton'),
                   onPressed: (!validacionOk || _procesando) ? null : _abrirConfirmacionExplicita,
@@ -1214,6 +1244,39 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
             const SizedBox(height: 8),
             Text(r.mensaje, style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+            if (r.correoComprobante != null && r.correoComprobante!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (r.comprobanteEnviadoCorreo == true
+                          ? const Color(0xFF10B981)
+                          : cs.secondary)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.mark_email_read_outlined,
+                      size: 18,
+                      color: r.comprobanteEnviadoCorreo == true
+                          ? const Color(0xFF065F46)
+                          : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        r.comprobanteEnviadoCorreo == true
+                            ? 'Comprobante enviado al correo ${r.correoComprobante}'
+                            : 'Comprobante generado para ${r.correoComprobante}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (r.esSimulada) ...[
               const SizedBox(height: 8),
               Container(
@@ -1257,7 +1320,20 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
             ],
             const Divider(height: 18),
+            _summaryRow(
+              'Producto',
+              (r.nombreProducto != null && r.nombreProducto!.isNotEmpty)
+                  ? r.nombreProducto!
+                  : r.nombreServicio,
+            ),
             _summaryRow('Servicio', r.nombreServicio),
+            _summaryRow(
+              'Resultado (-1 / 1)',
+              (r.indicadorResultado ?? (isOk ? 1 : -1)) == 1
+                  ? '1 (Operación Aceptada)'
+                  : '-1 (Operación Rechazada)',
+            ),
+            if (r.upc != null && r.upc!.isNotEmpty) _summaryRow('UPC enviado', r.upc!),
             _summaryRow('Referencia', r.referencia1),
             _summaryRow('Importe', AppFormatters.formatCurrency(r.monto)),
             if (r.codigoRespuestaProveedor != null && r.codigoRespuestaProveedor!.isNotEmpty)

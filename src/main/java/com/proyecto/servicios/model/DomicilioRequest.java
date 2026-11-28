@@ -14,8 +14,8 @@ public class DomicilioRequest {
 
     @NotBlank(message = "La calle es obligatoria")
     @Pattern(
-            regexp = "^(?=.{2,100}$)[\\p{L}0-9.,#()'/-]+(?: [\\p{L}0-9.,#()'/-]+)*$",
-            message = "La calle contiene caracteres o espacios invalidos (2 a 100 caracteres)"
+            regexp = "^(?=.{3,100}$)[\\p{L}0-9.,#()'/-]+(?: [\\p{L}0-9.,#()'/-]+)*$",
+            message = "La calle debe tener entre 3 y 100 caracteres validos"
     )
     private String calle;
 
@@ -34,22 +34,22 @@ public class DomicilioRequest {
 
     @NotBlank(message = "La colonia es obligatoria")
     @Pattern(
-            regexp = "^(?=.{2,100}$)[\\p{L}0-9.,#()'/-]+(?: [\\p{L}0-9.,#()'/-]+)*$",
-            message = "La colonia contiene caracteres o espacios invalidos (2 a 100 caracteres)"
+            regexp = "^(?=.{3,100}$)[\\p{L}0-9.,#()'/-]+(?: [\\p{L}0-9.,#()'/-]+)*$",
+            message = "La colonia debe tener entre 3 y 100 caracteres validos"
     )
     private String colonia;
 
     @NotBlank(message = "El municipio es obligatorio")
     @Pattern(
-            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,()'/-]+(?: [\\p{L}0-9.,()'/-]+)*$",
-            message = "El municipio contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+            regexp = "^(?=.{3,80}$)[\\p{L}0-9.,()'/-]+(?: [\\p{L}0-9.,()'/-]+)*$",
+            message = "El municipio debe tener entre 3 y 80 caracteres validos"
     )
     private String municipio;
 
     @NotBlank(message = "El estado es obligatorio")
     @Pattern(
-            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,()'/-]+(?: [\\p{L}0-9.,()'/-]+)*$",
-            message = "El estado contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+            regexp = "^(?=.{3,80}$)[\\p{L}0-9.,()'/-]+(?: [\\p{L}0-9.,()'/-]+)*$",
+            message = "El estado debe tener entre 3 y 80 caracteres validos"
     )
     private String estado;
 

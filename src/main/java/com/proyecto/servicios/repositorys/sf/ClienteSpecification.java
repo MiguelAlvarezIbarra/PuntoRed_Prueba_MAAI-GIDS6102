@@ -53,8 +53,10 @@ public final class ClienteSpecification {
 
         if (tieneValor(request.getNombre())) {
             Expression<String> nombreCompleto = cb.concat(
-                    cb.concat(root.get("nombre"), " "),
-                    cb.coalesce(root.get("segundoNombre"), ""));
+                    cb.concat(
+                            cb.concat(root.get("nombre"), " "),
+                            cb.concat(cb.coalesce(root.get("segundoNombre"), ""), " ")),
+                    cb.coalesce(root.get("tercerNombre"), ""));
             filtros.add(contiene(cb, nombreCompleto, request.getNombre()));
         }
 

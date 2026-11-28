@@ -20,6 +20,9 @@ public class PagoPuntoredResponse {
     private Integer idTransaccionLocal;
     private String idTransaccionProveedor;
     private String codigoAutorizacion;
+    private String upc;
+    private Integer indicadorResultado;
+    private String leyenda;
     private String trace;
     private String pinContenido;
     private String codigoRespuestaProveedor;
@@ -36,5 +39,7 @@ public class PagoPuntoredResponse {
     private BigDecimal saldoAnterior;
     private BigDecimal saldoNuevo;
     private TicketData ticket;
+    private Boolean comprobanteEnviadoCorreo;
+    private String correoComprobante;
     private LocalDateTime fechaRegistro;
 }

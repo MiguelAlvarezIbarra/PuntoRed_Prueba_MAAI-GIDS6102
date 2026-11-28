@@ -79,6 +79,7 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
         tokenEntity.setCodigoDispositivo(codigoDispositivo);
         tokenEntity.setToken(token);
         tokenEntity.setActivo(true);
+        tokenEntity.setFechaActualizacion(LocalDateTime.now(ZoneId.systemDefault()));
 
         tokenRepository.save(tokenEntity);
         log.info("Fin renovarToken GestoPago - token actualizado correctamente (id={})", tokenEntity.getId());

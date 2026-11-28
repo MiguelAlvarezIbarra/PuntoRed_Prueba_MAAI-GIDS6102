@@ -755,6 +755,77 @@ class CoreServicesAndExceptionHandlerTest {
         assertThat(resSwagger.getHeader("Content-Security-Policy")).contains("script-src 'self' 'unsafe-inline'");
     }
 
+    @Test
+    void partARegistroCatalogos_tercerNombreRfcCurpYValidacionesEstrictas() {
+        // 1. ValidadorRfcCurp soporta tercerNombre (ej. JOSE MARIA ANTONIO -> salta JOSE/MARIA y toma ANTONIO) y Ñ -> X
+        ClienteRequest req3 = crearClienteRequestBase();
+        req3.setNombre("JOSE");
+        req3.setSegundoNombre("MARIA");
+        req3.setTercerNombre("ANTONIO");
+        req3.setApellidoPaterno("ÑAÑEZ");
+        req3.setApellidoMaterno("AGUILAR");
+        req3.setFechaNacimiento(LocalDate.of(1990, 5, 15));
+        req3.setRfc("XAAA900515XYZ");
+        req3.setCurp("XAAA900515HGTNNA01");
+        req3.setSexo("H");
+        com.proyecto.servicios.util.ValidadorRfcCurp.validar(req3);
+
+        // 2. EmailDomainValidator acepta dominios validos y rechaza typos frecuentes o TLDs invalidos
+        var emailValidator = new com.proyecto.servicios.util.EmailDomainValidator();
+        assertThat(emailValidator.isValid("usuario@gmail.com", null)).isTrue();
+        assertThat(emailValidator.isValid("alumno@utng.edu.mx", null)).isTrue();
+        assertThat(emailValidator.isValid("qa@correo.com", null)).isTrue();
+        assertThat(emailValidator.isValid("mal@gmial.com", null)).isFalse();
+        assertThat(emailValidator.isValid("error@dominio.con", null)).isFalse();
+        assertThat(emailValidator.isValid("incompleto@local", null)).isFalse();
+
+        // 3. Validaciones de longitud minima 3 caracteres en ClienteRequest y DomicilioRequest
+        var validator = jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+        ClienteRequest invalido = crearClienteRequestBase();
+        invalido.setNombre("Ar");
+        invalido.setEmpresa("AB");
+        invalido.setCorreo("error@gmial.com");
+        invalido.getDomicilio().setCalle("Av");
+        invalido.getDomicilio().setColonia("Ct");
+        var violaciones = validator.validate(invalido);
+        assertThat(violaciones).isNotEmpty();
+        assertThat(violaciones.stream().map(jakarta.validation.ConstraintViolation::getPropertyPath)
+                .map(Object::toString).toList())
+                .contains("nombre", "empresa", "correo", "domicilio.calle", "domicilio.colonia");
+
+        ClienteRequest validoCon3Nombres = crearClienteRequestBase();
+        validoCon3Nombres.setSegundoNombre("Carlos");
+        validoCon3Nombres.setTercerNombre("Eduardo");
+        validoCon3Nombres.setCurp("GODJ900515HDFRZN01");
+        validoCon3Nombres.setEstadoCivil("Soltero");
+        validoCon3Nombres.setIngresoMensual(new BigDecimal("15000.00"));
+        validoCon3Nombres.setEmpresa("PuntoRed MX");
+        validoCon3Nombres.setOcupacion("Ingeniero");
+        assertThat(validator.validate(validoCon3Nombres)).isEmpty();
+
+        // 4. RegistroCatalogoService entrega paises, profesiones, rangos, estados y respaldo de CP MX
+        var paisRepo = org.mockito.Mockito.mock(com.proyecto.servicios.repositorys.sf.CatPaisRepository.class);
+        var nacRepo = org.mockito.Mockito.mock(com.proyecto.servicios.repositorys.sf.CatNacionalidadRepository.class);
+        var restTemplate = org.mockito.Mockito.mock(org.springframework.web.client.RestTemplate.class);
+        var registroCatSvc = new com.proyecto.servicios.service.RegistroCatalogoService(
+                restTemplate, new com.fasterxml.jackson.databind.ObjectMapper(), paisRepo, nacRepo);
+        var catRes = registroCatSvc.obtenerCatalogosRegistro();
+        assertThat(catRes.getCodigo()).isEqualTo(0);
+        assertThat(catRes.getPaises()).contains("México", "España", "Estados Unidos", "Colombia");
+        assertThat(catRes.getPaises().size()).isGreaterThanOrEqualTo(100);
+        assertThat(catRes.getProfesiones()).hasSizeGreaterThanOrEqualTo(20);
+        assertThat(catRes.getRangosIngreso()).hasSizeGreaterThanOrEqualTo(5);
+        assertThat(catRes.getEstadosMexico()).hasSize(33);
+
+        var cpRes = registroCatSvc.consultarCodigoPostal("37800");
+        assertThat(cpRes.isEncontrado()).isTrue();
+        assertThat(cpRes.getEstado()).containsIgnoringCase("Guanajuato");
+        assertThat(cpRes.getColonias()).isNotEmpty();
+
+        var cpInvalido = registroCatSvc.consultarCodigoPostal("12A");
+        assertThat(cpInvalido.isEncontrado()).isFalse();
+    }
+
     private ClienteRequest crearClienteRequestBase() {
         ClienteRequest req = new ClienteRequest();
         req.setNombre("JUAN");

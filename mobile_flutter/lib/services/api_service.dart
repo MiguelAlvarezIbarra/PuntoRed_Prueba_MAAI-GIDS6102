@@ -308,6 +308,25 @@ class ApiService {
       ),
     );
   }
+
+  Future<RegistroCatalogosResponse> obtenerCatalogosRegistro() async {
+    final json = await _request(
+      '/api/catalogos-registro',
+      method: 'GET',
+      auth: false,
+    );
+    return RegistroCatalogosResponse.fromJson(json);
+  }
+
+  Future<CodigoPostalResponse> consultarCodigoPostal(String codigoPostal) async {
+    final json = await _request(
+      '/api/catalogos-registro/codigo-postal',
+      method: 'POST',
+      body: {'codigoPostal': codigoPostal},
+      auth: false,
+    );
+    return CodigoPostalResponse.fromJson(json);
+  }
 }
 
 class DetallePagoResponsePayload {

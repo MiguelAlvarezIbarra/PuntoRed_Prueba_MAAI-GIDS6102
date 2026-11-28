@@ -23,6 +23,9 @@ public class HistorialPagoItem {
     private BigDecimal monto;
     private String idTransaccionProveedor;
     private String codigoAutorizacion;
+    private String upc;
+    private Integer indicadorResultado;
+    private String leyenda;
     private String trace;
     private String codigoRespuesta;
     private String mensajeRespuesta;

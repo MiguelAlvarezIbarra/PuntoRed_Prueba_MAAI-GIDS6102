@@ -95,6 +95,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
 
     final formKey = GlobalKey<FormState>();
     final nombre = TextEditingController(text: existing?.nombre ?? '');
+    final segNombre = TextEditingController(text: existing?.segundoNombre ?? '');
+    final terNombre = TextEditingController(text: existing?.tercerNombre ?? '');
+    bool mostrarTercerNombre = (existing?.tercerNombre?.trim().isNotEmpty ?? false);
     final pat = TextEditingController(text: existing?.apellidoPaterno ?? '');
     final mat = TextEditingController(text: existing?.apellidoMaterno ?? '');
     final fecha = TextEditingController(text: '1995-05-15');
@@ -102,11 +105,8 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     final rfc = TextEditingController(text: existing?.rfc ?? '');
     final correo = TextEditingController(text: existing?.correo ?? '');
     final tel = TextEditingController(text: existing?.telefono ?? '');
-    final ocup = TextEditingController(text: existing?.ocupacion ?? 'Especialista');
+    final ocup = TextEditingController(text: existing?.ocupacion ?? 'Ingeniero(a) en Sistemas / Software');
     final emp = TextEditingController(text: existing?.empresa ?? 'PuntoRed');
-    final ing = TextEditingController(
-      text: existing != null ? existing.ingresoMensual.toStringAsFixed(0) : '18000',
-    );
     final pwd = TextEditingController();
     final calle = TextEditingController(text: dom['calle']?.toString() ?? '');
     final ext = TextEditingController(text: dom['numeroExterior']?.toString() ?? '');
@@ -116,6 +116,13 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     final cp = TextEditingController(text: dom['codigoPostal']?.toString() ?? '');
 
     String sexo = existing?.sexo == 'M' ? 'M' : 'H';
+    String entidadCurp = 'GT';
+    double rangoIngreso = AppConstants.rangosIngreso
+        .map((r) => (r['valor'] as num).toDouble())
+        .reduce((a, b) => (a - (existing?.ingresoMensual ?? 15000)).abs() <
+                (b - (existing?.ingresoMensual ?? 15000)).abs()
+            ? a
+            : b);
     String nacionalidad = AppConstants.nacionalidades.contains(existing?.nacionalidad)
         ? existing!.nacionalidad
         : 'Mexicano';
@@ -125,6 +132,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     String pais = AppConstants.paises.contains(dom['pais']?.toString())
         ? dom['pais'].toString()
         : 'México';
+    String profesionSel = AppConstants.profesiones.contains(ocup.text)
+        ? ocup.text
+        : AppConstants.profesiones.first;
     int rol = AppConstants.rolUsuario;
     String? dlgError;
 
@@ -139,6 +149,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
             child: SingleChildScrollView(
               child: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -159,21 +170,49 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                     ],
                     _dlgField(
                       nombre,
-                      'Nombre *',
+                      'Nombre (mín. 3) *',
                       caps: TextCapitalization.words,
                       inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
                       validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
                     ),
                     _dlgField(
+                      segNombre,
+                      'Segundo nombre (opcional)',
+                      caps: TextCapitalization.words,
+                      inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
+                      validator: (v) => (v != null && v.trim().isNotEmpty && v.trim().length < 3)
+                          ? 'Mínimo 3 letras'
+                          : null,
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setModalState(() => mostrarTercerNombre = !mostrarTercerNombre),
+                        icon: Icon(mostrarTercerNombre ? Icons.remove : Icons.add, size: 16),
+                        label: Text(mostrarTercerNombre ? 'Ocultar 3er+ nombre' : '+ 3er o más nombres'),
+                      ),
+                    ),
+                    if (mostrarTercerNombre)
+                      _dlgField(
+                        terNombre,
+                        '3er o más nombres',
+                        caps: TextCapitalization.words,
+                        inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 80)],
+                        validator: (v) => (v != null && v.trim().isNotEmpty && v.trim().length < 3)
+                            ? 'Mínimo 3 letras'
+                            : null,
+                      ),
+                    _dlgField(
                       pat,
-                      'Apellido paterno *',
+                      'Apellido paterno (mín. 3) *',
                       caps: TextCapitalization.words,
                       inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
                       validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
                     ),
                     _dlgField(
                       mat,
-                      'Apellido materno *',
+                      'Apellido materno (mín. 3) *',
                       caps: TextCapitalization.words,
                       inputFormatters: [SingleSpaceTextFormatter(lettersOnly: true, maxLength: 50)],
                       validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 letras' : null,
@@ -194,6 +233,36 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                                 !AppFormatters.esMayorDeEdad(v.trim()))
                             ? 'Formato AAAA-MM-DD (mayor de 18 años)'
                             : null,
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            final allNames = [
+                              nombre.text.trim(),
+                              segNombre.text.trim(),
+                              if (mostrarTercerNombre) terNombre.text.trim(),
+                            ].where((e) => e.isNotEmpty).join(' ');
+                            final c = AppFormatters.calcularCurpCompleta(
+                              nombresCompletos: allNames,
+                              apellidoPaterno: pat.text,
+                              apellidoMaterno: mat.text,
+                              fechaNacimiento: fecha.text,
+                              sexo: sexo,
+                              entidadNacimiento: entidadCurp,
+                            );
+                            final r = AppFormatters.calcularRfcCompleto(
+                              nombresCompletos: allNames,
+                              apellidoPaterno: pat.text,
+                              apellidoMaterno: mat.text,
+                              fechaNacimiento: fecha.text,
+                            );
+                            if (c.isNotEmpty) curp.text = c;
+                            if (r.isNotEmpty) rfc.text = r;
+                          },
+                          icon: const Icon(Icons.auto_fix_high, size: 16),
+                          label: const Text('Autocalcular CURP y RFC'),
+                        ),
                       ),
                       _dlgField(
                         curp,
@@ -275,10 +344,8 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       'Correo *',
                       keyboard: TextInputType.emailAddress,
                       inputFormatters: [NoWhitespaceFormatter(maxLength: 100)],
-                      validator: (v) => (v == null ||
-                              !RegExp(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,15}$')
-                                  .hasMatch(v.trim()))
-                          ? 'Correo inválido'
+                      validator: (v) => (v == null || !AppFormatters.isStrictEmail(v))
+                          ? 'Correo con dominio inválido'
                           : null,
                     ),
                     _dlgField(
@@ -294,31 +361,46 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                               ? 'Debe tener 10 dígitos'
                               : null,
                     ),
-                    _dlgField(
-                      ocup,
-                      'Ocupación *',
-                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                    DropdownButtonFormField<String>(
+                      initialValue: profesionSel,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Profesión / Ocupación *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: AppConstants.profesiones
+                          .map((p) => DropdownMenuItem(value: p, child: Text(p, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: (v) => setModalState(() {
+                        profesionSel = v ?? AppConstants.profesiones.first;
+                        ocup.text = profesionSel;
+                      }),
                     ),
+                    const SizedBox(height: 8),
                     _dlgField(
                       emp,
-                      'Empresa *',
+                      'Empresa (mín. 3) *',
                       inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
                     ),
-                    _dlgField(
-                      ing,
-                      'Ingreso mensual *',
-                      keyboard: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        DecimalInputFormatter(maxIntegerDigits: 8, maxDecimalDigits: 2),
-                      ],
-                      validator: (v) {
-                        final d = double.tryParse(v?.trim() ?? '');
-                        if (d == null || d <= 0 || d > 10000000) {
-                          return 'Monto válido (1 a 10,000,000)';
-                        }
-                        return null;
-                      },
+                    DropdownButtonFormField<double>(
+                      initialValue: rangoIngreso,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Rango de ingresos mensuales *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: AppConstants.rangosIngreso
+                          .map((r) => DropdownMenuItem<double>(
+                                value: (r['valor'] as num).toDouble(),
+                                child: Text(r['etiqueta']?.toString() ?? ''),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setModalState(() => rangoIngreso = v ?? 15000.0),
                     ),
+                    const SizedBox(height: 8),
                     if (!isEdit)
                       _dlgField(
                         pwd,
@@ -331,8 +413,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       ),
                     _dlgField(
                       calle,
-                      'Calle *',
-                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                      'Calle (mín. 3) *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 100)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
                     ),
                     _dlgField(
                       ext,
@@ -341,18 +424,21 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                     ),
                     _dlgField(
                       col,
-                      'Colonia *',
-                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                      'Colonia (mín. 3) *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 100)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
                     ),
                     _dlgField(
                       mun,
-                      'Municipio *',
+                      'Municipio (mín. 3) *',
                       inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
                     ),
                     _dlgField(
                       est,
-                      'Estado *',
-                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 60)],
+                      'Estado (mín. 3) *',
+                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
+                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
                     ),
                     _dlgField(
                       cp,
@@ -410,7 +496,10 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                     await widget.appState.api.actualizarCliente({
                       'rfc': existing.rfc,
                       'nombre': cleanSpaces(nombre.text),
-                      if (existing.segundoNombre != null) 'segundoNombre': existing.segundoNombre,
+                      if (cleanSpaces(segNombre.text).isNotEmpty)
+                        'segundoNombre': cleanSpaces(segNombre.text),
+                      if (mostrarTercerNombre && cleanSpaces(terNombre.text).isNotEmpty)
+                        'tercerNombre': cleanSpaces(terNombre.text),
                       'apellidoPaterno': cleanSpaces(pat.text),
                       'apellidoMaterno': cleanSpaces(mat.text),
                       'sexo': sexo,
@@ -420,15 +509,19 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       'telefonoMovil': tel.text.trim(),
                       if (existing.telefonoAlternativo != null)
                         'telefonoAlternativo': existing.telefonoAlternativo,
-                      'ocupacion': cleanSpaces(ocup.text),
+                      'ocupacion': profesionSel,
                       'empresa': cleanSpaces(emp.text),
-                      'ingresoMensual': double.tryParse(ing.text.trim()) ?? 10000,
+                      'ingresoMensual': rangoIngreso,
                       'domicilio': domicilioPayload,
                     });
                   } else {
                     await widget.appState.api.registrarClienteAdmin({
                       'rol': rol,
                       'nombre': cleanSpaces(nombre.text),
+                      if (cleanSpaces(segNombre.text).isNotEmpty)
+                        'segundoNombre': cleanSpaces(segNombre.text),
+                      if (mostrarTercerNombre && cleanSpaces(terNombre.text).isNotEmpty)
+                        'tercerNombre': cleanSpaces(terNombre.text),
                       'apellidoPaterno': cleanSpaces(pat.text),
                       'apellidoMaterno': cleanSpaces(mat.text),
                       'fechaNacimiento': fecha.text.trim(),
@@ -439,9 +532,9 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       'estadoCivil': estadoCivil,
                       'correo': correo.text.trim().toLowerCase(),
                       'telefonoMovil': tel.text.trim(),
-                      'ocupacion': cleanSpaces(ocup.text),
+                      'ocupacion': profesionSel,
                       'empresa': cleanSpaces(emp.text),
-                      'ingresoMensual': double.tryParse(ing.text.trim()) ?? 10000,
+                      'ingresoMensual': rangoIngreso,
                       'password': pwd.text.trim(),
                       'domicilio': domicilioPayload,
                     });
@@ -459,7 +552,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     );
 
     for (final c in [
-      nombre, pat, mat, fecha, curp, rfc, correo, tel, ocup, emp, ing, pwd, calle, ext, col, mun,
+      nombre, segNombre, terNombre, pat, mat, fecha, curp, rfc, correo, tel, ocup, emp, pwd, calle, ext, col, mun,
       est, cp,
     ]) {
       c.dispose();

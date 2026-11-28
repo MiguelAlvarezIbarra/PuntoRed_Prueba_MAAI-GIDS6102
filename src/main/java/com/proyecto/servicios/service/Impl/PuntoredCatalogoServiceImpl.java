@@ -271,9 +271,19 @@ public class PuntoredCatalogoServiceImpl implements PuntoredCatalogoService {
         item.setCategoria(tieneTexto(p.getCategoria()) ? p.getCategoria() : "Servicios Mexico");
         item.setNombreServicio(p.getNombreServicio());
         item.setNombreProducto(p.getNombreProducto());
+        String leyenda = tieneTexto(p.getDescripcion())
+                && (p.getDescripcion().toLowerCase(Locale.ROOT).contains("800")
+                || p.getDescripcion().toLowerCase(Locale.ROOT).contains("queja")
+                || p.getDescripcion().toLowerCase(Locale.ROOT).contains("aclar")
+                || p.getDescripcion().toLowerCase(Locale.ROOT).contains("tel")
+                || p.getDescripcion().toLowerCase(Locale.ROOT).contains("duda"))
+                ? p.getDescripcion().trim()
+                : com.proyecto.servicios.service.GestoPagoMxCatalogoFallback.resolverLeyendaPorServicio(
+                        p.getIdServicio(), p.getNombreServicio());
         item.setDescripcion(tieneTexto(p.getDescripcion())
                 ? p.getDescripcion()
                 : p.getNombreProducto() + " (" + p.getNombreServicio() + ")");
+        item.setLeyenda(leyenda);
         item.setProveedorCodigo(idServStr);
         item.setProveedorNombre(p.getNombreServicio());
         item.setLogoUrl(logo);

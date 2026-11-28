@@ -10,6 +10,7 @@ import type {
   ClienteRequest,
   ClienteResponse,
   ClienteSearchRequest,
+  CodigoPostalResponse,
   CuentaAbonoRequest,
   CuentaConsultaRequest,
   CuentaResponse,
@@ -28,6 +29,7 @@ import type {
   PagoResponse,
   Pin2faResponse,
   ProductoData,
+  RegistroCatalogosResponse,
   SaldoResponse,
   SolicitudPin2faRequest,
   ValidacionReferenciaResponse,
@@ -237,6 +239,20 @@ export const api = {
 
   consultarDetallePago: (payload: DetallePagoRequest) =>
     requestJson<DetallePagoResponse>('/pagos/detalle', { method: 'POST', body: payload, auth: true }),
+
+  // Catalogos publicos de registro y Codigo Postal
+  obtenerCatalogosRegistro: () =>
+    requestJson<RegistroCatalogosResponse>('/api/catalogos-registro', {
+      method: 'GET',
+      auth: false,
+    }),
+
+  consultarCodigoPostal: (codigoPostal: string) =>
+    requestJson<CodigoPostalResponse>('/api/catalogos-registro/codigo-postal', {
+      method: 'POST',
+      body: { codigoPostal },
+      auth: false,
+    }),
 
   // Legacy SenTx
   realizarPago: (payload: PagoRequest) =>

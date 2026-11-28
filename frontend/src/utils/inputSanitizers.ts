@@ -77,6 +77,58 @@ export function sanitizeDecimalInput(
   return `${intPart || '0'}.${decPart}`;
 }
 
+const TYPO_DOMAINS = new Set([
+  'gmial.com',
+  'gmal.com',
+  'gmai.com',
+  'gmil.com',
+  'gamil.com',
+  'hotmal.com',
+  'hotmial.com',
+  'outlok.com',
+  'yaho.com',
+  'protonmal.com',
+]);
+
+const VALID_TLDS = new Set([
+  'com', 'mx', 'org', 'net', 'edu', 'gob', 'gov', 'io', 'dev',
+  'co', 'es', 'us', 'ca', 'uk', 'de', 'fr', 'it', 'pt', 'br',
+  'ar', 'cl', 'pe', 'jp', 'info', 'biz', 'app', 'me', 'ai',
+  'tech', 'cloud', 'online', 'store', 'tv', 'cc', 'pro',
+]);
+
 export function isStrictEmail(email: string): boolean {
-  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,15}$/.test(email.trim());
+  const clean = email.trim().toLowerCase();
+  if (!clean || clean.length > 120) return false;
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,15}$/.test(clean)) return false;
+  if (clean.includes('..')) return false;
+  const [, domain] = clean.split('@');
+  if (!domain || domain.startsWith('-') || domain.endsWith('-')) return false;
+  if (TYPO_DOMAINS.has(domain)) return false;
+  const labels = domain.split('.');
+  if (labels.some((l) => !l || l.startsWith('-') || l.endsWith('-'))) return false;
+  const tld = labels[labels.length - 1];
+  return VALID_TLDS.has(tld);
+}
+
+/**
+ * Validacion en tiempo real mientras el usuario escribe:
+ * devuelve mensaje de error claro o cadena vacia si es valido.
+ */
+export function getFieldLengthError(
+  label: string,
+  value: string,
+  { min = 3, max = 100, required = true }: { min?: number; max?: number; required?: boolean } = {},
+): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return required ? `${label} es obligatorio (mínimo ${min} caracteres).` : '';
+  }
+  if (trimmed.length < min) {
+    return `${label} debe tener al menos ${min} caracteres.`;
+  }
+  if (trimmed.length > max) {
+    return `${label} no puede exceder ${max} caracteres.`;
+  }
+  return '';
 }

@@ -15,6 +15,7 @@ public class CatalogoServicioItem {
     private String nombreServicio;
     private String nombreProducto;
     private String descripcion;
+    private String leyenda;
     private String proveedorCodigo;
     private String proveedorNombre;
     private String logoUrl;

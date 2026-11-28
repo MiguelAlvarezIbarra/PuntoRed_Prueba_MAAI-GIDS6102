@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 public class ClienteData {
     private String nombre;
     private String segundoNombre;
+    private String tercerNombre;
     private String apellidoPaterno;
     private String apellidoMaterno;
     private LocalDate fechaNacimiento;

@@ -35,6 +35,7 @@ export interface DomicilioRequest {
 export interface ClienteRequest {
   nombre: string;
   segundoNombre?: string;
+  tercerNombre?: string;
   apellidoPaterno: string;
   apellidoMaterno: string;
   fechaNacimiento: string;
@@ -61,6 +62,7 @@ export interface ClienteActualizaRequest {
   rfc: string;
   nombre: string;
   segundoNombre?: string;
+  tercerNombre?: string;
   apellidoPaterno: string;
   apellidoMaterno: string;
   sexo: 'H' | 'M';
@@ -78,6 +80,7 @@ export interface ClienteActualizaRequest {
 export interface ClienteData {
   nombre: string;
   segundoNombre?: string | null;
+  tercerNombre?: string | null;
   apellidoPaterno: string;
   apellidoMaterno: string;
   fechaNacimiento: string;
@@ -281,6 +284,7 @@ export interface CatalogoServicioItem {
   idPin?: string | null;
   idSubcategoriaPin?: string | null;
   precioSugerido?: number | null;
+  leyenda?: string | null;
   validez?: string | null;
   etiquetaReferencia1?: string | null;
   etiquetaReferencia2?: string | null;
@@ -387,6 +391,8 @@ export interface PagoPuntoredRequest {
   biometriaVerificada?: boolean;
   simularPago?: boolean;
   usarRespaldoSimulado?: boolean;
+  resultadoSimulado?: 'ACEPTADO' | 'RECHAZADO' | '1' | '-1';
+  leyendaProducto?: string | null;
   pin2fa?: string;
 }
 
@@ -398,6 +404,9 @@ export interface PagoPuntoredResponse extends GenericResponse {
   idTransaccionLocal?: number | null;
   idTransaccionProveedor?: string | null;
   codigoAutorizacion?: string | null;
+  upc?: string | null;
+  indicadorResultado?: number | null;
+  leyenda?: string | null;
   trace?: string | null;
   pinContenido?: string | null;
   codigoRespuestaProveedor?: string | null;
@@ -414,6 +423,8 @@ export interface PagoPuntoredResponse extends GenericResponse {
   saldoAnterior: number;
   saldoNuevo: number;
   ticket?: TicketData | null;
+  comprobanteEnviadoCorreo?: boolean | null;
+  correoComprobante?: string | null;
   fechaRegistro?: string | null;
 }
 
@@ -438,6 +449,9 @@ export interface HistorialPagoItem {
   monto: number;
   idTransaccionProveedor?: string | null;
   codigoAutorizacion?: string | null;
+  upc?: string | null;
+  indicadorResultado?: number | null;
+  leyenda?: string | null;
   trace?: string | null;
   codigoRespuesta: string;
   mensajeRespuesta: string;
@@ -468,4 +482,37 @@ export interface AuthSession {
   correo: string;
   expiraEnSegundos: number;
   loginAt: number;
+}
+
+export interface RangoIngresoItem {
+  id: string;
+  etiqueta: string;
+  valor: number;
+}
+
+export interface EntidadFederativaItem {
+  clave: string;
+  nombre: string;
+}
+
+export interface RegistroCatalogosResponse extends GenericResponse {
+  fuentePaises: string;
+  paises: string[];
+  nacionalidades: string[];
+  profesiones: string[];
+  rangosIngreso: RangoIngresoItem[];
+  estadosMexico: EntidadFederativaItem[];
+}
+
+export interface CodigoPostalRequest {
+  codigoPostal: string;
+}
+
+export interface CodigoPostalResponse extends GenericResponse {
+  encontrado: boolean;
+  codigoPostal: string;
+  estado?: string | null;
+  municipio?: string | null;
+  colonias: string[];
+  fuente: string;
 }
