@@ -496,12 +496,24 @@ class CoreServicesAndExceptionHandlerTest {
 
         // 2. AuthController
         AuthController authController = new AuthController(usuarioService);
+        authController.setSeguridadGuard(seguridadGuard);
+        when(seguridadGuard.exigirToken("Bearer tok")).thenReturn(new InfoToken(5, Roles.USUARIO_NORMAL));
+        when(usuarioService.obtenerEstadoTotp(5)).thenReturn(new com.proyecto.servicios.model.TotpEstadoResponse());
+        when(usuarioService.configurarTotp(5)).thenReturn(new com.proyecto.servicios.model.TotpConfigurarResponse());
+        when(usuarioService.activarTotp(5, "123456")).thenReturn(new com.proyecto.servicios.model.TotpEstadoResponse());
+        when(usuarioService.desactivarTotp(5, "123456")).thenReturn(new com.proyecto.servicios.model.TotpEstadoResponse());
         LoginRequest loginReq = new LoginRequest();
         when(usuarioService.login(loginReq)).thenReturn(new LoginResponse());
         when(usuarioService.logout("tok")).thenReturn(new GenericResponse());
         assertThat(authController.login(loginReq).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(authController.logout("Bearer tok").getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(authController.logout("tok").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(authController.estadoTotp("Bearer tok").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(authController.configurarTotp("Bearer tok").getStatusCode()).isEqualTo(HttpStatus.OK);
+        var totpCodeReq = new com.proyecto.servicios.model.TotpCodigoRequest();
+        totpCodeReq.setCodigoTotp("123456");
+        assertThat(authController.activarTotp("Bearer tok", totpCodeReq).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(authController.desactivarTotp("Bearer tok", totpCodeReq).getStatusCode()).isEqualTo(HttpStatus.OK);
 
         // 3. ClienteController
         ClienteController clienteController = new ClienteController(clienteServiceMock, seguridadGuard, adminGuardMock);
@@ -855,6 +867,104 @@ class CoreServicesAndExceptionHandlerTest {
         assertThat(checkTypo.isRegistrado()).isFalse();
         assertThat(checkTypo.isDisponible()).isFalse();
         assertThat(checkTypo.getCodigo()).isEqualTo(1);
+    }
+
+    @Test
+    void googleAuthenticatorTotp_flujoCompletoYRfc6238() {
+        var totpUtil = new com.proyecto.servicios.util.TotpUtil();
+        // Vector oficial RFC 6238 SHA-1 ("12345678901234567890" en Base32)
+        String secretRfc = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        assertThat(totpUtil.generarCodigoEnInstante(secretRfc, 59L)).isEqualTo("287082");
+        assertThat(totpUtil.generarCodigoEnInstante(secretRfc, 1111111109L)).isEqualTo("081804");
+        assertThat(totpUtil.verificarCodigoEnInstante(secretRfc, "287082", 60L)).isTrue();
+        assertThat(totpUtil.verificarCodigoEnInstante(secretRfc, "287082", 89L)).isTrue(); // ventana +1 tolerada
+        assertThat(totpUtil.verificarCodigoEnInstante(secretRfc, "000000", 59L)).isFalse();
+
+        String secretoGen = totpUtil.generarSecretoBase32();
+        assertThat(secretoGen).matches("^[A-Z2-7]{32}$");
+        String uri = totpUtil.generarOtpAuthUri("PuntoRed", "user@test.com", secretoGen);
+        assertThat(uri).startsWith("otpauth://totp/PuntoRed:user%40test.com?secret=" + secretoGen)
+                .contains("issuer=PuntoRed")
+                .contains("digits=6");
+
+        CryptoUtil cryptoUtil = new CryptoUtil(LLAVE_AES_B64);
+        HashUtil hashUtil = new HashUtil();
+        JwtUtil jwtUtil = new JwtUtil(LLAVE_JWT_B64, 15L);
+        UsuarioServiceImpl usrSvc = new UsuarioServiceImpl(usuarioRepository, cryptoUtil, hashUtil, jwtUtil);
+        ReflectionTestUtils.setField(usrSvc, "expiracionMinutos", 15L);
+
+        Cliente cli = new Cliente();
+        cli.setId(88);
+        cli.setCorreo("totp@gmail.com");
+        cli.setActivo(true);
+        Usuario u = new Usuario();
+        u.setCliente(cli);
+        u.setRol(Roles.USUARIO_NORMAL);
+        u.setPasswordHash(new BCryptPasswordEncoder().encode("ClaveSegura123"));
+        u.setTotpActivo(false);
+
+        when(usuarioRepository.findByCliente_Id(88)).thenReturn(Optional.of(u));
+        when(usuarioRepository.findByCorreoHash(anyString())).thenReturn(Optional.of(u));
+
+        var cfg = usrSvc.configurarTotp(88);
+        assertThat(cfg.getCodigo()).isZero();
+        assertThat(cfg.isActivo()).isFalse();
+        assertThat(cfg.getSecretoManual()).matches("^[A-Z2-7]{32}$");
+        assertThat(cfg.getOtpauthUri()).contains(cfg.getSecretoManual());
+        assertThat(u.getTotpSecretCifrado()).isNotBlank();
+        assertThat(u.getTotpActivo()).isFalse();
+
+        // Codigo incorrecto rechaza activacion
+        assertThrows(ValidacionException.class, () -> usrSvc.activarTotp(88, "000000"));
+        assertThat(u.getTotpActivo()).isFalse();
+
+        // Codigo vigente activa Google Authenticator
+        String codigoValido = totpUtil.generarCodigoEnInstante(cfg.getSecretoManual(), java.time.Instant.now().getEpochSecond());
+        var actRes = usrSvc.activarTotp(88, codigoValido);
+        assertThat(actRes.isActivo()).isTrue();
+        assertThat(u.getTotpActivo()).isTrue();
+
+        // En login WEB sin codigo TOTP responde desafio sin emitir JWT ni abrir sesion
+        LoginRequest reqWebPaso1 = new LoginRequest();
+        reqWebPaso1.setCorreo("totp@gmail.com");
+        reqWebPaso1.setPassword("ClaveSegura123");
+        reqWebPaso1.setCanal("WEB");
+        LoginResponse respPaso1 = usrSvc.login(reqWebPaso1);
+        assertThat(respPaso1.isTotpRequerido()).isTrue();
+        assertThat(respPaso1.isTotpActivo()).isTrue();
+        assertThat(respPaso1.getJwt()).isNull();
+
+        // En login WEB con codigo incorrecto rechaza
+        LoginRequest reqWebMal = new LoginRequest();
+        reqWebMal.setCorreo("totp@gmail.com");
+        reqWebMal.setPassword("ClaveSegura123");
+        reqWebMal.setCanal("WEB");
+        reqWebMal.setCodigoTotp("000001");
+        assertThrows(ValidacionException.class, () -> usrSvc.login(reqWebMal));
+
+        // En login WEB con codigo Google Authenticator valido emite JWT
+        LoginRequest reqWebOk = new LoginRequest();
+        reqWebOk.setCorreo("totp@gmail.com");
+        reqWebOk.setPassword("ClaveSegura123");
+        reqWebOk.setCanal("WEB");
+        reqWebOk.setCodigoTotp(totpUtil.generarCodigoEnInstante(cfg.getSecretoManual(), java.time.Instant.now().getEpochSecond()));
+        LoginResponse respWebOk = usrSvc.login(reqWebOk);
+        assertThat(respWebOk.isTotpRequerido()).isFalse();
+        assertThat(respWebOk.getJwt()).isNotBlank();
+
+        // En app movil (sin canal) sigue entrando directo sin romper flujo celular
+        LoginRequest reqMovil = new LoginRequest();
+        reqMovil.setCorreo("totp@gmail.com");
+        reqMovil.setPassword("ClaveSegura123");
+        LoginResponse respMovil = usrSvc.login(reqMovil);
+        assertThat(respMovil.getJwt()).isNotBlank();
+
+        // Desactivar exige codigo valido y limpia secreto
+        assertThrows(ValidacionException.class, () -> usrSvc.desactivarTotp(88, "000000"));
+        var desRes = usrSvc.desactivarTotp(88, totpUtil.generarCodigoEnInstante(cfg.getSecretoManual(), java.time.Instant.now().getEpochSecond()));
+        assertThat(desRes.isActivo()).isFalse();
+        assertThat(u.getTotpActivo()).isFalse();
+        assertThat(u.getTotpSecretCifrado()).isNull();
     }
 
     private ClienteRequest crearClienteRequestBase() {

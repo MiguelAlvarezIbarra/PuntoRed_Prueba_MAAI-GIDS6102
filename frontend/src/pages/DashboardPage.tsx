@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { AlertBanner, type AlertBannerState } from '../components/AlertBanner';
 import { useAuth } from '../context/AuthContext';
 import { api, ApiClientError } from '../services/apiClient';
@@ -7,8 +8,10 @@ import type {
   CatalogoServicioItem,
   ClienteData,
   CuentaData,
+  TotpConfigurarResponse,
 } from '../types/api';
 import { formatAccountNumber, formatCurrency } from '../utils/formatters';
+import { sanitizeDigitsOnly } from '../utils/inputSanitizers';
 
 interface DashboardPageProps {
   onNavigate: (section: AppSection, prefillCuenta?: string) => void;
@@ -20,17 +23,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     isAdmin,
     apiBaseUrl,
     clearLocalSession,
-    deviceAuthStatus,
-    refreshDeviceAuthStatus,
-    setDevice2faEnabled,
-    unlinkDevice2fa,
+    totpStatus,
+    refreshTotpStatus,
   } = useAuth();
   const [clientes, setClientes] = useState<ClienteData[]>([]);
   const [cuentas, setCuentas] = useState<CuentaData[]>([]);
   const [servicios, setServicios] = useState<CatalogoServicioItem[]>([]);
   const [totalPagos, setTotalPagos] = useState<number>(0);
   const [loading, setLoading] = useState(true);
-  const [updatingDevice2fa, setUpdatingDevice2fa] = useState(false);
+  const [totpLoading, setTotpLoading] = useState(false);
+  const [totpSetup, setTotpSetup] = useState<TotpConfigurarResponse | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [totpCodeInput, setTotpCodeInput] = useState('');
+  const [showDisableTotp, setShowDisableTotp] = useState(false);
+  const [disableCodeInput, setDisableCodeInput] = useState('');
+  const [copiedSecret, setCopiedSecret] = useState(false);
   const [alert, setAlert] = useState<AlertBannerState | null>(null);
 
   const cargarResumen = async () => {
@@ -241,105 +248,251 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Seguridad Biométrica / Contraseña del Equipo (WebAuthn) */}
+      {/* Seguridad 2FA con Google Authenticator (TOTP) */}
       <div className="pr-card p-4">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
           <div className="d-flex align-items-start gap-3">
             <span
               className={`pr-kpi-icon ${
-                deviceAuthStatus.enabled
+                totpStatus.activo
                   ? 'bg-success bg-opacity-10 text-success'
-                  : 'bg-secondary bg-opacity-10 text-secondary'
+                  : 'bg-primary bg-opacity-10 text-primary'
               }`}
             >
-              <i className="bi bi-fingerprint" />
+              <i className="bi bi-qr-code-scan" />
             </span>
             <div>
-              <h6 className="fw-bold mb-1">
-                Seguridad del Equipo (2FA · Windows Hello / Contraseña PC)
-              </h6>
+              <div className="d-flex align-items-center gap-2 mb-1">
+                <h6 className="fw-bold mb-0">Seguridad 2FA · Google Authenticator (TOTP)</h6>
+                <span
+                  className={`badge rounded-pill ${
+                    totpStatus.activo ? 'text-bg-success' : 'text-bg-secondary'
+                  }`}
+                >
+                  {totpStatus.activo ? 'Activo' : 'Sin vincular'}
+                </span>
+              </div>
               <p className="small text-body-secondary mb-0">
-                {deviceAuthStatus.platformAvailable
-                  ? deviceAuthStatus.enabled
-                    ? `Activo en este navegador para ${deviceAuthStatus.linkedEmail || session?.correo}.`
-                    : 'Disponible en este equipo: activa la verificación nativa con PIN, contraseña de Windows o huella.'
-                  : deviceAuthStatus.secureContext
-                    ? 'Tu equipo o navegador no reporta PIN/Windows Hello/Touch ID configurado.'
-                    : 'Requiere HTTPS o localhost para activar Windows Hello / WebAuthn.'}
+                {totpStatus.activo
+                  ? `Google Authenticator está protegiendo los inicios de sesión en web y tus pagos para ${session?.correo}.`
+                  : 'Escanea un código QR con la app Google Authenticator de tu teléfono para reemplazar cualquier validación del equipo.'}
               </p>
             </div>
           </div>
 
           <div className="d-flex align-items-center gap-2 flex-wrap">
-            {deviceAuthStatus.platformAvailable ? (
-              <>
-                <div className="form-check form-switch m-0">
-                  <input
-                    id="chkDashboardDevice2fa"
-                    type="checkbox"
-                    className="form-check-input"
-                    checked={deviceAuthStatus.enabled}
-                    disabled={updatingDevice2fa}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setUpdatingDevice2fa(true);
-                      setAlert(null);
-                      void setDevice2faEnabled(next)
-                        .then(() => {
-                          setAlert({
-                            type: 'success',
-                            title: next ? '2FA del equipo activado' : '2FA del equipo desactivado',
-                            message: next
-                              ? 'Tu computadora quedó vinculada con Windows Hello / contraseña del equipo.'
-                              : 'Se desactivó la exigencia de verificación del equipo al entrar.',
-                          });
-                        })
-                        .catch((err) => {
-                          setAlert({
-                            type: 'warning',
-                            title: 'No se pudo cambiar la seguridad del equipo',
-                            message: err instanceof Error ? err.message : 'Verificación cancelada.',
-                          });
-                        })
-                        .finally(() => setUpdatingDevice2fa(false));
-                    }}
-                  />
-                  <label className="form-check-label small fw-semibold" htmlFor="chkDashboardDevice2fa">
-                    Exigir verificación del equipo
-                  </label>
-                </div>
-                {deviceAuthStatus.hasCredential && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-danger"
-                    disabled={updatingDevice2fa}
-                    onClick={() => {
-                      void unlinkDevice2fa().then(() => {
-                        setAlert({
-                          type: 'info',
-                          title: 'Equipo desvinculado',
-                          message: 'Se eliminó la credencial WebAuthn de este navegador.',
-                        });
+            {!totpStatus.activo ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm fw-semibold"
+                disabled={totpLoading}
+                onClick={() => {
+                  setTotpLoading(true);
+                  setAlert(null);
+                  setCopiedSecret(false);
+                  void api
+                    .configurarTotp()
+                    .then(async (cfg) => {
+                      const qr = await QRCode.toDataURL(cfg.otpauthUri, { width: 220, margin: 2 });
+                      setTotpSetup(cfg);
+                      setQrDataUrl(qr);
+                      setTotpCodeInput('');
+                    })
+                    .catch((err) => {
+                      setAlert({
+                        type: 'danger',
+                        title: 'No se pudo generar el QR de Google Authenticator',
+                        message: err instanceof Error ? err.message : 'Intenta nuevamente.',
                       });
-                    }}
-                  >
-                    <i className="bi bi-link-45deg me-1" />
-                    Desvincular
-                  </button>
-                )}
-              </>
+                    })
+                    .finally(() => setTotpLoading(false));
+                }}
+              >
+                <i className="bi bi-qr-code me-1" />
+                {totpLoading
+                  ? 'Generando QR...'
+                  : totpSetup
+                    ? 'Generar nuevo QR'
+                    : 'Vincular Google Authenticator'}
+              </button>
             ) : (
               <button
                 type="button"
-                className="btn btn-sm btn-outline-secondary"
-                onClick={() => void refreshDeviceAuthStatus()}
+                className="btn btn-outline-danger btn-sm"
+                disabled={totpLoading}
+                onClick={() => {
+                  setShowDisableTotp((prev) => !prev);
+                  setDisableCodeInput('');
+                }}
               >
-                <i className="bi bi-arrow-clockwise me-1" />
-                Reverificar equipo
+                <i className="bi bi-shield-x me-1" />
+                {showDisableTotp ? 'Cancelar' : 'Desactivar 2FA'}
               </button>
             )}
           </div>
         </div>
+
+        {/* Flujo interactivo para escanear QR y activar Google Authenticator */}
+        {!totpStatus.activo && totpSetup && (
+          <div className="mt-4 pt-3 border-top">
+            <div className="row g-4 align-items-center">
+              <div className="col-md-auto text-center">
+                {qrDataUrl && (
+                  <div className="p-2 bg-white rounded-3 border d-inline-block shadow-sm">
+                    <img
+                      src={qrDataUrl}
+                      alt="Código QR para Google Authenticator"
+                      style={{ width: 190, height: 190 }}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="col-md">
+                <h6 className="fw-bold mb-2">
+                  Paso 1: Escanea el QR en tu app Google Authenticator
+                </h6>
+                <p className="small text-body-secondary mb-2">
+                  Si prefieres ingresarlo manualmente en Google Authenticator, copia esta clave de
+                  configuración:
+                </p>
+                <div className="input-group input-group-sm mb-3" style={{ maxWidth: 420 }}>
+                  <input
+                    type="text"
+                    readOnly
+                    className="form-control font-monospace fw-semibold"
+                    value={totpSetup.secretoManual}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(totpSetup.secretoManual);
+                      setCopiedSecret(true);
+                    }}
+                  >
+                    <i className={`bi ${copiedSecret ? 'bi-check2' : 'bi-clipboard'} me-1`} />
+                    {copiedSecret ? 'Copiado' : 'Copiar clave'}
+                  </button>
+                </div>
+
+                <h6 className="fw-bold mb-2">
+                  Paso 2: Ingresa el código de 6 dígitos que aparece en la app
+                </h6>
+                <div className="d-flex flex-wrap gap-2 align-items-center">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="form-control font-monospace text-center fw-bold"
+                    style={{ maxWidth: 180 }}
+                    placeholder="000000"
+                    value={totpCodeInput}
+                    onChange={(e) => setTotpCodeInput(sanitizeDigitsOnly(e.target.value, 6))}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-success fw-semibold"
+                    disabled={totpLoading || totpCodeInput.length !== 6}
+                    onClick={() => {
+                      setTotpLoading(true);
+                      setAlert(null);
+                      void api
+                        .activarTotp(totpCodeInput)
+                        .then(async (res) => {
+                          setTotpSetup(null);
+                          setQrDataUrl('');
+                          setTotpCodeInput('');
+                          await refreshTotpStatus();
+                          setAlert({
+                            type: 'success',
+                            title: 'Google Authenticator activado',
+                            message: res.mensaje,
+                          });
+                        })
+                        .catch((err) => {
+                          setAlert({
+                            type: 'danger',
+                            title: 'Código incorrecto',
+                            message:
+                              err instanceof Error ? err.message : 'Verifica el código de 6 dígitos.',
+                          });
+                        })
+                        .finally(() => setTotpLoading(false));
+                    }}
+                  >
+                    <i className="bi bi-check2-circle me-1" />
+                    Activar Google Authenticator
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    disabled={totpLoading}
+                    onClick={() => {
+                      setTotpSetup(null);
+                      setQrDataUrl('');
+                      setTotpCodeInput('');
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Confirmación con 6 dígitos para desactivar Google Authenticator */}
+        {totpStatus.activo && showDisableTotp && (
+          <div className="mt-3 pt-3 border-top">
+            <div className="small fw-semibold mb-2 text-danger">
+              Ingresa el código vigente de 6 dígitos en Google Authenticator para confirmar la desactivación:
+            </div>
+            <div className="d-flex flex-wrap gap-2 align-items-center">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="form-control form-control-sm font-monospace text-center fw-bold"
+                style={{ maxWidth: 160 }}
+                placeholder="000000"
+                value={disableCodeInput}
+                onChange={(e) => setDisableCodeInput(sanitizeDigitsOnly(e.target.value, 6))}
+              />
+              <button
+                type="button"
+                className="btn btn-danger btn-sm fw-semibold"
+                disabled={totpLoading || disableCodeInput.length !== 6}
+                onClick={() => {
+                  setTotpLoading(true);
+                  setAlert(null);
+                  void api
+                    .desactivarTotp(disableCodeInput)
+                    .then(async (res) => {
+                      setShowDisableTotp(false);
+                      setDisableCodeInput('');
+                      await refreshTotpStatus();
+                      setAlert({
+                        type: 'info',
+                        title: 'Google Authenticator desactivado',
+                        message: res.mensaje,
+                      });
+                    })
+                    .catch((err) => {
+                      setAlert({
+                        type: 'danger',
+                        title: 'No se pudo desactivar',
+                        message:
+                          err instanceof Error ? err.message : 'Código de Google Authenticator inválido.',
+                      });
+                    })
+                    .finally(() => setTotpLoading(false));
+                }}
+              >
+                Confirmar desactivación
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

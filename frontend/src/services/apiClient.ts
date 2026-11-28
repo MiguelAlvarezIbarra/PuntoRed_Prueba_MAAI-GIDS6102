@@ -33,6 +33,8 @@ import type {
   RegistroCatalogosResponse,
   SaldoResponse,
   SolicitudPin2faRequest,
+  TotpConfigurarResponse,
+  TotpEstadoResponse,
   ValidacionReferenciaResponse,
   ValidarReferenciaRequest,
 } from '../types/api';
@@ -162,12 +164,32 @@ async function requestJson<T>(
 }
 
 export const api = {
-  // Auth
+  // Auth & Google Authenticator (TOTP)
   login: (payload: LoginRequest) =>
     requestJson<LoginResponse>('/auth/login', { method: 'POST', body: payload, auth: false }),
 
   logout: () =>
     requestJson<GenericResponse>('/auth/logout', { method: 'POST', auth: true }),
+
+  obtenerEstadoTotp: () =>
+    requestJson<TotpEstadoResponse>('/auth/2fa/estado', { method: 'GET', auth: true }),
+
+  configurarTotp: () =>
+    requestJson<TotpConfigurarResponse>('/auth/2fa/configurar', { method: 'POST', auth: true }),
+
+  activarTotp: (codigoTotp: string) =>
+    requestJson<TotpEstadoResponse>('/auth/2fa/activar', {
+      method: 'POST',
+      body: { codigoTotp },
+      auth: true,
+    }),
+
+  desactivarTotp: (codigoTotp: string) =>
+    requestJson<TotpEstadoResponse>('/auth/2fa/desactivar', {
+      method: 'POST',
+      body: { codigoTotp },
+      auth: true,
+    }),
 
   // Clientes
   registrarClientePublico: (payload: ClienteRequest) =>

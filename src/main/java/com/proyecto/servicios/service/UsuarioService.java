@@ -4,6 +4,8 @@ import com.proyecto.servicios.entity.sf.Cliente;
 import com.proyecto.servicios.model.GenericResponse;
 import com.proyecto.servicios.model.LoginRequest;
 import com.proyecto.servicios.model.LoginResponse;
+import com.proyecto.servicios.model.TotpConfigurarResponse;
+import com.proyecto.servicios.model.TotpEstadoResponse;
 
 public interface UsuarioService {
 
@@ -17,4 +19,12 @@ public interface UsuarioService {
 
     // Refresca ultima_actividad; la usa un filtro/interceptor en cada request autenticado.
     void registrarActividad(Integer clienteId);
+
+    TotpEstadoResponse obtenerEstadoTotp(Integer clienteId);
+
+    TotpConfigurarResponse configurarTotp(Integer clienteId);
+
+    TotpEstadoResponse activarTotp(Integer clienteId, String codigoTotp);
+
+    TotpEstadoResponse desactivarTotp(Integer clienteId, String codigoTotp);
 }

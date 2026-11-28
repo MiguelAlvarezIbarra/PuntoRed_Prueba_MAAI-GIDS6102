@@ -138,6 +138,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
 
     @Autowired(required = false)
     private Correo2faService correo2faService;
+    private com.proyecto.servicios.util.TotpUtil totpUtil = new com.proyecto.servicios.util.TotpUtil();
     private final SecureRandom random = new SecureRandom();
     private final AtomicInteger secuenciaTrace = new AtomicInteger(10);
     private final ConcurrentHashMap<String, Object> locksPorCuenta = new ConcurrentHashMap<>();
@@ -1969,10 +1970,30 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     .orElseThrow(() -> new ValidacionException(MensajeError.CLIENTE_NO_ENCONTRADO));
             return;
         }
+        if ("TOTP_AUTHENTICATOR".equals(metodo)) {
+            if (!tieneTexto(request.getPin2fa()) || !request.getPin2fa().trim().matches("^[0-9]{6}$")) {
+                throw new ValidacionException(MensajeError.TOTP_INVALIDO);
+            }
+            validarCodigoTotpUsuario(clienteId, request.getPin2fa().trim());
+            return;
+        }
         if (!tieneTexto(request.getPin2fa()) || !request.getPin2fa().trim().matches("^[0-9]{6}$")) {
             throw new ValidacionException(MensajeError.PIN_2FA_NO_SOLICITADO);
         }
         validarYConsumirPin2fa(clienteId, request.getPin2fa().trim());
+    }
+
+    private void validarCodigoTotpUsuario(Integer clienteId, String codigoTotp) {
+        Usuario usuario = usuarioRepository.findByCliente_Id(clienteId)
+                .orElseThrow(() -> new ValidacionException(MensajeError.CLIENTE_NO_ENCONTRADO));
+        if (!Boolean.TRUE.equals(usuario.getTotpActivo())
+                || !tieneTexto(usuario.getTotpSecretCifrado())) {
+            throw new ValidacionException(MensajeError.TOTP_NO_CONFIGURADO);
+        }
+        String secreto = cryptoUtil.descifrar(usuario.getTotpSecretCifrado());
+        if (!totpUtil.verificarCodigo(secreto, codigoTotp)) {
+            throw new ValidacionException(MensajeError.TOTP_INVALIDO);
+        }
     }
 
     private void validarYConsumirPin2fa(Integer clienteId, String pinIngresado) {

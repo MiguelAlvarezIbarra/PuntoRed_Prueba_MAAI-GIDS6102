@@ -12,13 +12,30 @@ export interface ApiEnvelope<T> {
 export interface LoginRequest {
   correo: string;
   password: string;
+  codigoTotp?: string;
+  canal?: 'WEB' | 'MOBILE';
 }
 
 export interface LoginResponse extends GenericResponse {
   clienteId: number;
   rol: number;
-  jwt: string;
-  expiraEnSegundos: number;
+  jwt?: string | null;
+  expiraEnSegundos?: number;
+  totpRequerido?: boolean;
+  totpActivo?: boolean;
+}
+
+export interface TotpEstadoResponse extends GenericResponse {
+  activo: boolean;
+  configuradoPendiente: boolean;
+}
+
+export interface TotpConfigurarResponse extends GenericResponse {
+  activo: boolean;
+  secretoManual: string;
+  otpauthUri: string;
+  cuenta: string;
+  emisor: string;
 }
 
 export interface DomicilioRequest {
@@ -387,7 +404,7 @@ export interface PagoPuntoredRequest {
   accountDataAcredited?: string | null;
   additionalCompanyCode?: string | null;
   confirmacionExplicita: boolean;
-  metodo2fa?: 'PIN_CORREO' | 'BIOMETRIA_MOVIL';
+  metodo2fa?: 'PIN_CORREO' | 'BIOMETRIA_MOVIL' | 'TOTP_AUTHENTICATOR';
   biometriaVerificada?: boolean;
   simularPago?: boolean;
   usarRespaldoSimulado?: boolean;

@@ -24,4 +24,10 @@ public class LoginRequest {
     @Pattern(regexp = "^\\S.*\\S$|^\\S$", message = "La contraseña no puede iniciar ni terminar con espacios ni contener solo espacios")
     @Size(min = 1, max = 128, message = "La contraseña no debe exceder 128 caracteres")
     private String password;
+
+    @Pattern(regexp = "^([0-9]{6})?$", message = "El código de Google Authenticator debe tener 6 dígitos")
+    private String codigoTotp;
+
+    @Size(max = 20, message = "El canal excede la longitud permitida")
+    private String canal;
 }
