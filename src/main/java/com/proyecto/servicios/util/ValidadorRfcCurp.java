@@ -14,8 +14,13 @@ public final class ValidadorRfcCurp {
     }
 
     public static void validar(ClienteRequest request) {
-        String baseCalculada = calcularBaseRfcCurp(
+        String nombresCompletos = combinarNombres(
                 request.getNombre(),
+                request.getSegundoNombre(),
+                request.getTercerNombre()
+        );
+        String baseCalculada = calcularBaseRfcCurp(
+                nombresCompletos,
                 request.getApellidoPaterno(),
                 request.getApellidoMaterno(),
                 request.getFechaNacimiento()
@@ -42,13 +47,34 @@ public final class ValidadorRfcCurp {
         if (fechaNacimientoRegistrada == null) {
             return;
         }
-        String baseCalculada = calcularBaseRfcCurp(
+        String nombresCompletos = combinarNombres(
                 request.getNombre(),
+                request.getSegundoNombre(),
+                request.getTercerNombre()
+        );
+        String baseCalculada = calcularBaseRfcCurp(
+                nombresCompletos,
                 request.getApellidoPaterno(),
                 request.getApellidoMaterno(),
                 fechaNacimientoRegistrada
         );
         validarPrefijoRfc(request.getRfc(), baseCalculada);
+    }
+
+    public static String combinarNombres(String nombre, String segundoNombre, String tercerNombre) {
+        StringBuilder sb = new StringBuilder();
+        if (nombre != null && !nombre.isBlank()) {
+            sb.append(nombre.trim());
+        }
+        if (segundoNombre != null && !segundoNombre.isBlank()) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(segundoNombre.trim());
+        }
+        if (tercerNombre != null && !tercerNombre.isBlank()) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(tercerNombre.trim());
+        }
+        return sb.toString();
     }
 
     private static void validarPrefijoRfc(String rfc, String baseCalculada) {
@@ -86,10 +112,12 @@ public final class ValidadorRfcCurp {
 
     private static String obtenerLetraNombre(String nombre) {
         String[] nombres = nombre.trim().split("\\s+");
-        String nombreUsar = nombres[0];
-        if (nombres.length > 1 && ("JOSE".equals(nombreUsar) || "MARIA".equals(nombreUsar))) {
-            nombreUsar = nombres[1];
+        int idx = 0;
+        while (idx < nombres.length - 1
+                && ("JOSE".equals(nombres[idx]) || "MARIA".equals(nombres[idx]))) {
+            idx++;
         }
+        String nombreUsar = nombres[idx];
         return nombreUsar.isEmpty() ? "X" : nombreUsar.substring(0, 1);
     }
 
@@ -103,6 +131,7 @@ public final class ValidadorRfcCurp {
                 .replace("Í", "I")
                 .replace("Ó", "O")
                 .replace("Ú", "U")
-                .replace("Ü", "U");
+                .replace("Ü", "U")
+                .replace("Ñ", "X");
     }
 }

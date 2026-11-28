@@ -1,5 +1,6 @@
 package com.proyecto.servicios.service;
 
+import com.proyecto.servicios.model.puntored.PagoPuntoredResponse;
 import com.proyecto.servicios.util.HashUtil;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -79,28 +80,81 @@ public class Correo2faService {
         String asunto = "🔐 Código de verificación 2FA PuntoRed: " + pin;
         String cuerpoTexto = construirMensajeTexto(nombreCliente, pin);
         String cuerpoHtml = construirMensajeHtml(nombreCliente, pin);
+        return enviarCorreoContenido(
+                correoDestino, nombreCliente, "PuntoRed Seguridad", "PIN 2FA", asunto, cuerpoTexto, cuerpoHtml);
+    }
 
+    /**
+     * Envia por correo electronico el comprobante digital (ticket) de una operacion
+     * tanto cuando fue aceptada (1 / EXITOSA) como cuando fue rechazada (-1 / RECHAZADA).
+     */
+    public boolean enviarComprobantePago(
+            String correoDestino,
+            String nombreCliente,
+            PagoPuntoredResponse resp) {
+        if (resp == null || correoDestino == null || !correoDestino.contains("@")) {
+            log.warn("No se envio comprobante de pago: correo destino invalido o respuesta nula");
+            return false;
+        }
+
+        boolean exitosa = "EXITOSA".equalsIgnoreCase(resp.getEstado());
+        boolean rechazada = "RECHAZADA".equalsIgnoreCase(resp.getEstado());
+        int indicador = resp.getIndicadorResultado() != null
+                ? resp.getIndicadorResultado()
+                : (exitosa ? 1 : -1);
+        String indicadorStr = String.valueOf(indicador);
+        String producto = tieneTexto(resp.getNombreProducto())
+                ? resp.getNombreProducto()
+                : (tieneTexto(resp.getNombreServicio()) ? resp.getNombreServicio() : "Servicio PuntoRed");
+        String estadoDesc = exitosa
+                ? "Operación Aceptada"
+                : (rechazada ? "Operación Rechazada" : "Operación Pendiente / No Confirmada");
+
+        String asunto = (exitosa
+                ? "✅ Comprobante de Pago Aceptado (1)"
+                : (rechazada ? "❌ Comprobante de Operación Rechazada (-1)" : "⏳ Comprobante de Operación Pendiente"))
+                + " — " + producto + " | PuntoRed";
+
+        String cuerpoTexto = construirComprobanteTexto(nombreCliente, resp, producto, estadoDesc, indicadorStr);
+        String cuerpoHtml = construirComprobanteHtml(nombreCliente, resp, producto, estadoDesc, indicadorStr, exitosa, rechazada);
+        return enviarCorreoContenido(
+                correoDestino, nombreCliente, "PuntoRed Comprobantes", "comprobante de pago", asunto, cuerpoTexto, cuerpoHtml);
+    }
+
+    private boolean enviarCorreoContenido(
+            String correoDestino,
+            String nombreCliente,
+            String senderName,
+            String conceptoLog,
+            String asunto,
+            String cuerpoTexto,
+            String cuerpoHtml) {
         if (tieneTexto(brevoApiKey)) {
-            if (enviarPorBrevo(correoDestino, nombreCliente, asunto, cuerpoTexto, cuerpoHtml)) {
+            if (enviarPorBrevo(correoDestino, nombreCliente, senderName, conceptoLog, asunto, cuerpoTexto, cuerpoHtml)) {
                 return true;
             }
         }
 
         if (tieneTexto(resendApiKey)) {
-            if (enviarPorResend(correoDestino, asunto, cuerpoTexto, cuerpoHtml)) {
+            if (enviarPorResend(correoDestino, conceptoLog, asunto, cuerpoTexto, cuerpoHtml)) {
                 return true;
             }
         }
 
         if (mailSender == null || !tieneTexto(remitente)) {
-            log.info("Envio de PIN 2FA registrado sin salida de email (sin SMTP/Brevo/Resend configurado)");
+            log.info("Envio de {} registrado sin salida de email (sin SMTP/Brevo/Resend configurado)", conceptoLog);
             return false;
         }
 
-        return enviarPorSmtp(correoDestino.trim(), asunto, cuerpoTexto, cuerpoHtml);
+        return enviarPorSmtp(correoDestino.trim(), conceptoLog, asunto, cuerpoTexto, cuerpoHtml);
     }
 
-    private boolean enviarPorSmtp(String correoDestino, String asunto, String cuerpoTexto, String cuerpoHtml) {
+    private boolean enviarPorSmtp(
+            String correoDestino,
+            String conceptoLog,
+            String asunto,
+            String cuerpoTexto,
+            String cuerpoHtml) {
         try {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             if (mimeMessage != null) {
@@ -110,7 +164,7 @@ public class Correo2faService {
                 helper.setSubject(asunto);
                 helper.setText(cuerpoTexto, cuerpoHtml);
                 mailSender.send(mimeMessage);
-                log.info("Correo HTML SMTP con PIN 2FA enviado exitosamente al cliente");
+                log.info("Correo HTML SMTP con {} enviado exitosamente al cliente", conceptoLog);
                 return true;
             }
 
@@ -120,11 +174,11 @@ public class Correo2faService {
             mensaje.setSubject(asunto);
             mensaje.setText(cuerpoTexto);
             mailSender.send(mensaje);
-            log.info("Correo SMTP con PIN 2FA enviado exitosamente al cliente");
+            log.info("Correo SMTP con {} enviado exitosamente al cliente", conceptoLog);
             return true;
         } catch (Exception e) {
-            log.warn("No fue posible enviar el correo SMTP en este entorno ({}). Se conserva el PIN 2FA activo.",
-                    e.getClass().getSimpleName());
+            log.warn("No fue posible enviar el correo SMTP de {} ({}).",
+                    conceptoLog, e.getClass().getSimpleName());
             return false;
         }
     }
@@ -132,6 +186,8 @@ public class Correo2faService {
     private boolean enviarPorBrevo(
             String correoDestino,
             String nombreCliente,
+            String senderName,
+            String conceptoLog,
             String asunto,
             String cuerpoTexto,
             String cuerpoHtml) {
@@ -146,7 +202,7 @@ public class Correo2faService {
             headers.set("api-key", brevoApiKey.trim());
 
             Map<String, Object> body = new LinkedHashMap<>();
-            body.put("sender", Map.of("name", "PuntoRed Seguridad", "email", senderEmail));
+            body.put("sender", Map.of("name", senderName, "email", senderEmail));
             body.put("to", List.of(Map.of("email", correoDestino.trim(),
                     "name", tieneTexto(nombreCliente) ? nombreCliente.trim() : correoDestino.trim())));
             body.put("subject", asunto);
@@ -157,16 +213,21 @@ public class Correo2faService {
                     BREVO_API_URL, new HttpEntity<>(body, headers), String.class);
             boolean ok = resp.getStatusCode().is2xxSuccessful();
             if (ok) {
-                log.info("Correo HTML con PIN 2FA enviado exitosamente via Brevo API");
+                log.info("Correo HTML de {} enviado exitosamente via Brevo API", conceptoLog);
             }
             return ok;
         } catch (Exception e) {
-            log.warn("Fallo envio de correo via Brevo API ({}).", e.getClass().getSimpleName());
+            log.warn("Fallo envio de correo ({}) via Brevo API ({}).", conceptoLog, e.getClass().getSimpleName());
             return false;
         }
     }
 
-    private boolean enviarPorResend(String correoDestino, String asunto, String cuerpoTexto, String cuerpoHtml) {
+    private boolean enviarPorResend(
+            String correoDestino,
+            String conceptoLog,
+            String asunto,
+            String cuerpoTexto,
+            String cuerpoHtml) {
         String sender = resolverRemitente();
         String fromHeader = tieneTexto(sender) ? sender : RESEND_DEFAULT_FROM;
         try {
@@ -185,11 +246,11 @@ public class Correo2faService {
                     RESEND_API_URL, new HttpEntity<>(body, headers), String.class);
             boolean ok = resp.getStatusCode().is2xxSuccessful();
             if (ok) {
-                log.info("Correo HTML con PIN 2FA enviado exitosamente via Resend API");
+                log.info("Correo HTML de {} enviado exitosamente via Resend API", conceptoLog);
             }
             return ok;
         } catch (Exception e) {
-            log.warn("Fallo envio de correo via Resend API ({}).", e.getClass().getSimpleName());
+            log.warn("Fallo envio de correo ({}) via Resend API ({}).", conceptoLog, e.getClass().getSimpleName());
             return false;
         }
     }
@@ -315,6 +376,172 @@ public class Correo2faService {
                 </body>
                 </html>
                 """.formatted(nombreSeguro, pinSeguro, mins);
+    }
+
+    private String construirComprobanteTexto(
+            String nombreCliente,
+            PagoPuntoredResponse resp,
+            String producto,
+            String estadoDesc,
+            String indicadorStr) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Hola ").append(tieneTexto(nombreCliente) ? nombreCliente.trim() : "Cliente").append(",\n\n");
+        sb.append("Comprobante Digital GestoPago / PuntoRed\n");
+        sb.append("Estado: ").append(estadoDesc).append("\n");
+        sb.append("Resultado (-1 / 1): ").append(indicadorStr).append("\n");
+        sb.append("Producto: ").append(producto).append("\n");
+        if (tieneTexto(resp.getNombreServicio())) {
+            sb.append("Servicio: ").append(resp.getNombreServicio()).append("\n");
+        }
+        sb.append("Referencia: ").append(resp.getReferencia1() != null ? resp.getReferencia1() : "—").append("\n");
+        sb.append("Importe: $").append(resp.getMonto() != null ? resp.getMonto() : "0.00").append(" MXN\n");
+        if (tieneTexto(resp.getUpc())) {
+            sb.append("UPC: ").append(resp.getUpc()).append("\n");
+        }
+        sb.append("Autorización / Folio: ")
+                .append(tieneTexto(resp.getCodigoAutorizacion()) ? resp.getCodigoAutorizacion() : indicadorStr)
+                .append("\n");
+        if (tieneTexto(resp.getIdTransaccionProveedor())) {
+            sb.append("Folio Proveedor: ").append(resp.getIdTransaccionProveedor()).append("\n");
+        }
+        if (tieneTexto(resp.getTrace())) {
+            sb.append("Trace: ").append(resp.getTrace()).append("\n");
+        }
+        if (tieneTexto(resp.getPinContenido())) {
+            sb.append("PIN Digital: ").append(resp.getPinContenido()).append("\n");
+        }
+        sb.append("Saldo Anterior: $").append(resp.getSaldoAnterior()).append("\n");
+        sb.append("Saldo Actual: $").append(resp.getSaldoNuevo()).append("\n");
+        if (tieneTexto(resp.getMensaje())) {
+            sb.append("Detalle: ").append(resp.getMensaje()).append("\n");
+        }
+        if (tieneTexto(resp.getLeyenda())) {
+            sb.append("\nLeyenda / Aclaraciones, Apelaciones y Quejas:\n").append(resp.getLeyenda()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private String construirComprobanteHtml(
+            String nombreCliente,
+            PagoPuntoredResponse resp,
+            String producto,
+            String estadoDesc,
+            String indicadorStr,
+            boolean exitosa,
+            boolean rechazada) {
+        String colorGrad = exitosa
+                ? "linear-gradient(135deg,#064e3b 0%,#059669 100%)"
+                : (rechazada
+                        ? "linear-gradient(135deg,#7f1d1d 0%,#dc2626 100%)"
+                        : "linear-gradient(135deg,#78350f 0%,#d97706 100%)");
+        String badgeBg = exitosa ? "#dcfce7" : (rechazada ? "#fee2e2" : "#fef3c7");
+        String badgeFg = exitosa ? "#166534" : (rechazada ? "#991b1b" : "#92400e");
+        String modalidad = Boolean.TRUE.equals(resp.getSimulada())
+                ? "Simulación / Respaldo Automático"
+                : "API Oficial GestoPago / PuntoRed";
+
+        StringBuilder filas = new StringBuilder();
+        agregarFilaComprobanteHtml(filas, "Producto", producto);
+        agregarFilaComprobanteHtml(filas, "Servicio", resp.getNombreServicio());
+        agregarFilaComprobanteHtml(filas, "Estado", estadoDesc);
+        agregarFilaComprobanteHtml(filas, "Resultado (-1 / 1)", indicadorStr);
+        agregarFilaComprobanteHtml(filas, "UPC enviado", tieneTexto(resp.getUpc()) ? resp.getUpc() : "—");
+        agregarFilaComprobanteHtml(filas, "Referencia", resp.getReferencia1());
+        agregarFilaComprobanteHtml(filas, "Importe", "$" + (resp.getMonto() != null ? resp.getMonto() : "0.00") + " MXN");
+        agregarFilaComprobanteHtml(filas, "Autorización", tieneTexto(resp.getCodigoAutorizacion()) ? resp.getCodigoAutorizacion() : indicadorStr);
+        if (tieneTexto(resp.getIdTransaccionProveedor())) {
+            agregarFilaComprobanteHtml(filas, "Folio Proveedor", resp.getIdTransaccionProveedor());
+        }
+        if (tieneTexto(resp.getTrace())) {
+            agregarFilaComprobanteHtml(filas, "Trace", resp.getTrace());
+        }
+        if (tieneTexto(resp.getPinContenido())) {
+            agregarFilaComprobanteHtml(filas, "PIN Digital", resp.getPinContenido());
+        }
+        agregarFilaComprobanteHtml(filas, "Saldo Anterior -> Nuevo",
+                "$" + resp.getSaldoAnterior() + " → $" + resp.getSaldoNuevo());
+        agregarFilaComprobanteHtml(filas, "Modalidad", modalidad);
+
+        String leyendaHtml = tieneTexto(resp.getLeyenda())
+                ? """
+                  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="background-color:#eff6ff;border-left:4px solid #2563eb;border-radius:8px;margin-top:16px;">
+                    <tr>
+                      <td style="padding:12px 14px;font-size:12.5px;line-height:1.5;color:#1e3a8a;">
+                        <strong>Leyenda / Aclaraciones, Apelaciones y Quejas:</strong><br/>%s
+                      </td>
+                    </tr>
+                  </table>
+                  """.formatted(escapeHtml(resp.getLeyenda()))
+                : "";
+
+        return """
+                <!DOCTYPE html>
+                <html lang="es">
+                <head>
+                  <meta charset="UTF-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <title>%s</title>
+                </head>
+                <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+                  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;padding:24px 12px;">
+                    <tr>
+                      <td align="center">
+                        <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+                          <tr>
+                            <td style="background:%s;padding:22px 26px;color:#ffffff;">
+                              <span style="display:inline-block;background-color:%s;color:%s;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;margin-bottom:8px;">
+                                %s (%s)
+                              </span>
+                              <h1 style="margin:0;font-size:20px;font-weight:800;">%s</h1>
+                              <p style="margin:4px 0 0 0;font-size:13px;opacity:0.9;">%s</p>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding:22px 26px;">
+                              <p style="margin:0 0 14px 0;font-size:14px;color:#334155;">
+                                Hola <strong>%s</strong>, adjuntamos el ticket completo de tu operación:
+                              </p>
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+                                %s
+                              </table>
+                              %s
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:14px 26px;text-align:center;font-size:12px;color:#64748b;">
+                              Comprobante digital enviado automáticamente • <strong>PuntoRed / GestoPago</strong>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </body>
+                </html>
+                """.formatted(
+                escapeHtml(estadoDesc),
+                colorGrad,
+                badgeBg,
+                badgeFg,
+                escapeHtml(estadoDesc.toUpperCase()),
+                escapeHtml(indicadorStr),
+                escapeHtml(producto),
+                escapeHtml(tieneTexto(resp.getMensaje()) ? resp.getMensaje() : estadoDesc),
+                escapeHtml(tieneTexto(nombreCliente) ? nombreCliente.trim() : "Cliente"),
+                filas.toString(),
+                leyendaHtml
+        );
+    }
+
+    private void agregarFilaComprobanteHtml(StringBuilder sb, String label, String valor) {
+        sb.append("<tr>")
+                .append("<td style=\"padding:8px 12px;font-size:12.5px;color:#64748b;border-bottom:1px solid #f1f5f9;\">")
+                .append(escapeHtml(label))
+                .append("</td>")
+                .append("<td style=\"padding:8px 12px;font-size:12.5px;font-weight:700;color:#0f172a;text-align:right;border-bottom:1px solid #f1f5f9;\">")
+                .append(escapeHtml(tieneTexto(valor) ? valor : "—"))
+                .append("</td>")
+                .append("</tr>");
     }
 
     private String escapeHtml(String input) {

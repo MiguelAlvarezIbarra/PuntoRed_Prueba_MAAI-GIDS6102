@@ -108,6 +108,18 @@ public class PagoPuntoredRequest {
      */
     private Boolean usarRespaldoSimulado;
 
+    /**
+     * Resultado esperado cuando se prueba en simulacion: "1" / "ACEPTADO" (predeterminado) o "-1" / "RECHAZADO".
+     */
+    @Pattern(regexp = "^(ACEPTADO|RECHAZADO|1|-1)?$", message = "Código 1: Resultado simulado no válido")
+    private String resultadoSimulado;
+
+    /**
+     * Leyenda oficial del producto (si ya fue recibida en catalogo) para incluir en ticket.
+     */
+    @Size(max = 600, message = "Código 1: La leyenda excede la longitud permitida")
+    private String leyendaProducto;
+
     @Pattern(regexp = "^([0-9]{6})?$", message = "Código 1: El PIN 2FA debe tener exactamente 6 dígitos")
     private String pin2fa;
 

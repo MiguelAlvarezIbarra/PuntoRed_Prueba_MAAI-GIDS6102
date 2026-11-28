@@ -21,6 +21,7 @@ public class ProductoGestoPagoDTO {
     private String nombreProducto;
     private String nombreServicio;
     private String descripcion;
+    private String leyenda;
     private String logoUrl;
     private String categoria;
     private String tipoOperacion;
@@ -51,6 +52,7 @@ public class ProductoGestoPagoDTO {
 
         String legend = prodJson.optString("legend", "").trim();
         dto.setDescripcion(!legend.isEmpty() ? legend : null);
+        dto.setLeyenda(!legend.isEmpty() ? legend : null);
         dto.setLogoUrl(idServ > 0 ? LOGO_BASE_URL + idServ + ".png" : null);
         dto.setCategoria(resolverCategoria(idCat));
         dto.setTipoOperacion(resolverTipoOperacion(tipoFront, idCat));

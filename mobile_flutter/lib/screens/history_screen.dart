@@ -105,6 +105,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ],
                   ),
                   const Divider(height: 20),
+                  _detailRow(
+                    'Resultado (-1 / 1)',
+                    (current.indicadorResultado ??
+                                (current.estado.toUpperCase() == 'EXITOSA' ? 1 : -1)) ==
+                            1
+                        ? '1 (Operación Aceptada)'
+                        : '-1 (Operación Rechazada)',
+                  ),
+                  if (current.upc != null && current.upc!.isNotEmpty)
+                    _detailRow('UPC enviado', current.upc!),
                   _detailRow('Fecha', AppFormatters.formatDateTime(current.fechaRegistro)),
                   _detailRow('Referencia', current.referencia1),
                   _detailRow('Importe', AppFormatters.formatCurrency(current.monto)),

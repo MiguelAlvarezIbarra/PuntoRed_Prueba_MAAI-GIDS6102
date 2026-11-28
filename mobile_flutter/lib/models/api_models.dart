@@ -42,6 +42,7 @@ class ClienteData {
   final int id;
   final String nombre;
   final String? segundoNombre;
+  final String? tercerNombre;
   final String apellidoPaterno;
   final String apellidoMaterno;
   final String rfc;
@@ -63,6 +64,7 @@ class ClienteData {
     required this.id,
     required this.nombre,
     this.segundoNombre,
+    this.tercerNombre,
     required this.apellidoPaterno,
     required this.apellidoMaterno,
     required this.rfc,
@@ -88,6 +90,7 @@ class ClienteData {
       id: _asInt(json['id']),
       nombre: json['nombre']?.toString() ?? '',
       segundoNombre: json['segundoNombre']?.toString(),
+      tercerNombre: json['tercerNombre']?.toString(),
       apellidoPaterno: json['apellidoPaterno']?.toString() ?? '',
       apellidoMaterno: json['apellidoMaterno']?.toString() ?? '',
       rfc: json['rfc']?.toString() ?? '',
@@ -149,6 +152,7 @@ class CatalogoServicioItem {
   final String nombreServicio;
   final String nombreProducto;
   final String? descripcion;
+  final String? leyenda;
   final String? proveedorCodigo;
   final String? proveedorNombre;
   final String? logoUrl;
@@ -171,6 +175,7 @@ class CatalogoServicioItem {
     required this.nombreServicio,
     required this.nombreProducto,
     this.descripcion,
+    this.leyenda,
     this.proveedorCodigo,
     this.proveedorNombre,
     this.logoUrl,
@@ -195,6 +200,7 @@ class CatalogoServicioItem {
       nombreServicio: json['nombreServicio']?.toString() ?? '',
       nombreProducto: json['nombreProducto']?.toString() ?? '',
       descripcion: json['descripcion']?.toString(),
+      leyenda: json['leyenda']?.toString(),
       proveedorCodigo: json['proveedorCodigo']?.toString(),
       proveedorNombre: json['proveedorNombre']?.toString(),
       logoUrl: json['logoUrl']?.toString(),
@@ -369,6 +375,11 @@ class PagoPuntoredResponse {
   final int? idTransaccionLocal;
   final String? idTransaccionProveedor;
   final String? codigoAutorizacion;
+  final String? upc;
+  final int? indicadorResultado;
+  final String? leyenda;
+  final bool? comprobanteEnviadoCorreo;
+  final String? correoComprobante;
   final String? trace;
   final String? pinContenido;
   final String? codigoRespuestaProveedor;
@@ -395,6 +406,11 @@ class PagoPuntoredResponse {
     this.idTransaccionLocal,
     this.idTransaccionProveedor,
     this.codigoAutorizacion,
+    this.upc,
+    this.indicadorResultado,
+    this.leyenda,
+    this.comprobanteEnviadoCorreo,
+    this.correoComprobante,
     this.trace,
     this.pinContenido,
     this.codigoRespuestaProveedor,
@@ -424,6 +440,13 @@ class PagoPuntoredResponse {
           json['idTransaccionLocal'] == null ? null : _asInt(json['idTransaccionLocal']),
       idTransaccionProveedor: json['idTransaccionProveedor']?.toString(),
       codigoAutorizacion: json['codigoAutorizacion']?.toString(),
+      upc: json['upc']?.toString(),
+      indicadorResultado: json['indicadorResultado'] == null
+          ? null
+          : _asInt(json['indicadorResultado']),
+      leyenda: json['leyenda']?.toString(),
+      comprobanteEnviadoCorreo: json['comprobanteEnviadoCorreo'] as bool?,
+      correoComprobante: json['correoComprobante']?.toString(),
       trace: json['trace']?.toString(),
       pinContenido: json['pinContenido']?.toString(),
       codigoRespuestaProveedor: json['codigoRespuestaProveedor']?.toString(),
@@ -462,6 +485,11 @@ class HistorialPagoItem {
   final double monto;
   final String? idTransaccionProveedor;
   final String? codigoAutorizacion;
+  final String? upc;
+  final int? indicadorResultado;
+  final String? leyenda;
+  final bool? comprobanteEnviadoCorreo;
+  final String? correoComprobante;
   final String? trace;
   final String codigoRespuesta;
   final String mensajeRespuesta;
@@ -482,6 +510,11 @@ class HistorialPagoItem {
     required this.monto,
     this.idTransaccionProveedor,
     this.codigoAutorizacion,
+    this.upc,
+    this.indicadorResultado,
+    this.leyenda,
+    this.comprobanteEnviadoCorreo,
+    this.correoComprobante,
     this.trace,
     required this.codigoRespuesta,
     required this.mensajeRespuesta,
@@ -504,6 +537,13 @@ class HistorialPagoItem {
       monto: _asDouble(json['monto']) ?? 0.0,
       idTransaccionProveedor: json['idTransaccionProveedor']?.toString(),
       codigoAutorizacion: json['codigoAutorizacion']?.toString(),
+      upc: json['upc']?.toString(),
+      indicadorResultado: json['indicadorResultado'] == null
+          ? null
+          : _asInt(json['indicadorResultado']),
+      leyenda: json['leyenda']?.toString(),
+      comprobanteEnviadoCorreo: json['comprobanteEnviadoCorreo'] as bool?,
+      correoComprobante: json['correoComprobante']?.toString(),
       trace: json['trace']?.toString(),
       codigoRespuesta: json['codigoRespuesta']?.toString() ?? '',
       mensajeRespuesta: json['mensajeRespuesta']?.toString() ?? '',
@@ -527,4 +567,107 @@ double? _asDouble(dynamic value) {
   if (value is double) return value;
   if (value is num) return value.toDouble();
   return double.tryParse(value.toString());
+}
+
+class RangoIngresoItem {
+  final String id;
+  final String etiqueta;
+  final double valor;
+
+  const RangoIngresoItem({
+    required this.id,
+    required this.etiqueta,
+    required this.valor,
+  });
+
+  factory RangoIngresoItem.fromJson(Map<String, dynamic> json) {
+    return RangoIngresoItem(
+      id: json['id']?.toString() ?? '',
+      etiqueta: json['etiqueta']?.toString() ?? '',
+      valor: _asDouble(json['valor']) ?? 15000.0,
+    );
+  }
+}
+
+class EntidadFederativaItem {
+  final String clave;
+  final String nombre;
+
+  const EntidadFederativaItem({required this.clave, required this.nombre});
+
+  factory EntidadFederativaItem.fromJson(Map<String, dynamic> json) {
+    return EntidadFederativaItem(
+      clave: json['clave']?.toString() ?? 'GT',
+      nombre: json['nombre']?.toString() ?? '',
+    );
+  }
+}
+
+class RegistroCatalogosResponse {
+  final List<String> paises;
+  final List<String> nacionalidades;
+  final List<String> profesiones;
+  final List<RangoIngresoItem> rangosIngreso;
+  final List<EntidadFederativaItem> estadosMexico;
+
+  const RegistroCatalogosResponse({
+    required this.paises,
+    required this.nacionalidades,
+    required this.profesiones,
+    required this.rangosIngreso,
+    required this.estadosMexico,
+  });
+
+  factory RegistroCatalogosResponse.fromJson(Map<String, dynamic> json) {
+    return RegistroCatalogosResponse(
+      paises: (json['paises'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      nacionalidades: (json['nacionalidades'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      profesiones: (json['profesiones'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      rangosIngreso: (json['rangosIngreso'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(RangoIngresoItem.fromJson)
+          .toList(),
+      estadosMexico: (json['estadosMexico'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(EntidadFederativaItem.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class CodigoPostalResponse {
+  final bool encontrado;
+  final String codigoPostal;
+  final String estado;
+  final String municipio;
+  final List<String> colonias;
+  final String mensaje;
+
+  const CodigoPostalResponse({
+    required this.encontrado,
+    required this.codigoPostal,
+    required this.estado,
+    required this.municipio,
+    required this.colonias,
+    required this.mensaje,
+  });
+
+  factory CodigoPostalResponse.fromJson(Map<String, dynamic> json) {
+    return CodigoPostalResponse(
+      encontrado: json['encontrado'] == true,
+      codigoPostal: json['codigoPostal']?.toString() ?? '',
+      estado: json['estado']?.toString() ?? '',
+      municipio: json['municipio']?.toString() ?? '',
+      colonias: (json['colonias'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      mensaje: json['mensaje']?.toString() ?? '',
+    );
+  }
 }

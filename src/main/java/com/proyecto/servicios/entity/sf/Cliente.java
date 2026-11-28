@@ -27,6 +27,9 @@ public class Cliente {
     @Column(name = "segundo_nombre", columnDefinition = "TEXT")
     private String segundoNombre;
 
+    @Column(name = "tercer_nombre", columnDefinition = "TEXT")
+    private String tercerNombre;
+
     @Column(name = "apellido_paterno", columnDefinition = "TEXT", nullable = false)
     private String apellidoPaterno;
 

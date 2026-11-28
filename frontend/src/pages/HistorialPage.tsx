@@ -212,10 +212,17 @@ export const HistorialPage: React.FC = () => {
                       </td>
                       <td className="text-end fw-bold">{formatCurrency(item.monto)}</td>
                       <td>
-                        <span className={`badge ${badge.cls}`}>
-                          <i className={`bi ${badge.icon} me-1`} />
-                          {badge.label}
-                        </span>
+                        <div className="d-flex flex-wrap gap-1 align-items-center">
+                          <span className={`badge ${badge.cls}`}>
+                            <i className={`bi ${badge.icon} me-1`} />
+                            {badge.label} ({item.indicadorResultado ?? (item.estado === 'EXITOSA' ? 1 : -1)})
+                          </span>
+                        </div>
+                        {item.upc && (
+                          <div className="small text-body-secondary font-monospace mt-1">
+                            UPC: {item.upc}
+                          </div>
+                        )}
                         {item.proveedor?.toUpperCase().includes('SIMULADO') && (
                           <div className="mt-1">
                             <span className="badge text-bg-info">
@@ -319,6 +326,15 @@ export const HistorialPage: React.FC = () => {
                     <span className="text-body-secondary">Autorización: </span>
                     <strong className="font-monospace">
                       {selectedItem.codigoAutorizacion || '—'}
+                    </strong>
+                  </div>
+                  <div className="col-sm-6">
+                    <span className="text-body-secondary">UPC / Resultado: </span>
+                    <strong className="font-monospace">
+                      {selectedItem.upc || '—'} ·{' '}
+                      {(selectedItem.indicadorResultado ?? (selectedItem.estado === 'EXITOSA' ? 1 : -1)) === 1
+                        ? '1 (Operación Aceptada)'
+                        : '-1 (Operación Rechazada)'}
                     </strong>
                   </div>
                   <div className="col-sm-6">

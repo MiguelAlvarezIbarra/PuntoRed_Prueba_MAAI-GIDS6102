@@ -34,6 +34,8 @@ import com.proyecto.servicios.repositorys.ProductoRepository;
 import com.proyecto.servicios.repositorys.sf.CuentaRepository;
 import com.proyecto.servicios.repositorys.sf.TransaccionPagoRepository;
 import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
+import com.proyecto.servicios.service.Correo2faService;
+import com.proyecto.servicios.service.GestoPagoMxCatalogoFallback;
 import com.proyecto.servicios.service.GestoPagoTokenService;
 import com.proyecto.servicios.service.PuntoredCatalogoService;
 import com.proyecto.servicios.service.PuntoredPagoService;
@@ -133,6 +135,9 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
     private final String proveedorModo;
     private final boolean respaldoSimuladoGestoPago;
     private final int idDistribuidorGestoPago;
+
+    @Autowired(required = false)
+    private Correo2faService correo2faService;
     private final SecureRandom random = new SecureRandom();
     private final AtomicInteger secuenciaTrace = new AtomicInteger(10);
     private final ConcurrentHashMap<String, Object> locksPorCuenta = new ConcurrentHashMap<>();
@@ -286,21 +291,62 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             validarAutorizacion2fa(request, cuenta.getCliente().getId());
             sanitizarCamposVisualesPago(request);
 
+            PagoPuntoredResponse response;
             if (MODO_GESTOPAGO_MX.equalsIgnoreCase(proveedorModo)) {
-                return procesarPagoGestoPagoMx(request, cuenta, tipoOp, trace);
-            }
-
-            if (Boolean.TRUE.equals(request.getSimularPago()) && !Boolean.FALSE.equals(request.getUsarRespaldoSimulado())) {
+                response = procesarPagoGestoPagoMx(request, cuenta, tipoOp, trace);
+            } else if (Boolean.TRUE.equals(request.getSimularPago()) && !Boolean.FALSE.equals(request.getUsarRespaldoSimulado())) {
                 if (!properties.isPermitirSimulacion()) {
                     throw new ValidacionException(MensajeError.DATOS_NO_VALIDOS,
                             "La simulación de pagos está deshabilitada en este entorno");
                 }
-                return procesarPagoSimulado(request, cuenta, tipoOp, trace);
+                response = procesarPagoSimulado(request, cuenta, tipoOp, trace);
+            } else {
+                PuntoredHttpResult resultadoProveedor = ejecutarPagoEnProveedor(request, tipoOp, trace);
+                response = procesarYPersistirResultadoPago(request, cuenta, tipoOp, trace, resultadoProveedor);
             }
 
-            PuntoredHttpResult resultadoProveedor = ejecutarPagoEnProveedor(request, tipoOp, trace);
-            return procesarYPersistirResultadoPago(request, cuenta, tipoOp, trace, resultadoProveedor);
+            notificarComprobantePorCorreo(cuenta, response);
+            return response;
         }
+    }
+
+    public void setCorreo2faService(Correo2faService correo2faService) {
+        this.correo2faService = correo2faService;
+    }
+
+    private void notificarComprobantePorCorreo(Cuenta cuenta, PagoPuntoredResponse response) {
+        if (response == null || cuenta == null || cuenta.getCliente() == null) {
+            return;
+        }
+        String correoDestino = cuenta.getCliente().getCorreo();
+        if (!tieneTexto(correoDestino)) {
+            return;
+        }
+        response.setCorreoComprobante(enmascararCorreoComprobante(correoDestino));
+        if (correo2faService == null) {
+            response.setComprobanteEnviadoCorreo(false);
+            return;
+        }
+        try {
+            boolean enviado = correo2faService.enviarComprobantePago(
+                    correoDestino,
+                    cuenta.getCliente().getNombre(),
+                    response
+            );
+            response.setComprobanteEnviadoCorreo(enviado);
+        } catch (Exception ex) {
+            log.warn("No se pudo enviar el comprobante por correo ({}); la respuesta del pago no se ve afectada.",
+                    ex.getMessage());
+            response.setComprobanteEnviadoCorreo(false);
+        }
+    }
+
+    private String enmascararCorreoComprobante(String correo) {
+        int at = correo.indexOf('@');
+        if (at <= 1) {
+            return correo;
+        }
+        return correo.charAt(0) + "***" + correo.substring(at);
     }
 
     private void sanitizarCamposVisualesPago(PagoPuntoredRequest request) {
@@ -1139,7 +1185,9 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                     GestoPagoXmlResultado parsed = parsearXmlGestoPago(xml);
                     ultimoParsed = parsed;
 
-                    if ("01".equals(parsed.codigo)) {
+                    boolean autRechazoExplicit = parsed.numAutorizacion != null
+                            && "-1".equals(parsed.numAutorizacion.trim());
+                    if ("01".equals(parsed.codigo) && !autRechazoExplicit) {
                         return registrarPagoExitosoGestoPagoOficial(request, cuenta, tipoOp, trace, signed, parsed, null);
                     }
                     if (!esBloqueoIpOErrorTecnicoGestoPago(parsed.codigo, parsed.texto)) {
@@ -1147,7 +1195,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
                                 parsed.codigo,
                                 formatearMensajeLimpioGestoPago(parsed.codigo, parsed.texto),
                                 parsed.idTx,
-                                parsed.numAutorizacion,
+                                tieneTexto(parsed.numAutorizacion) ? parsed.numAutorizacion : "-1",
                                 parsed.pin,
                                 parsed.legend,
                                 parsed.saldo
@@ -1284,7 +1332,7 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         json.put("idProducto", idProducto > 0 ? idProducto : 1);
         json.put("idServicio", idServicio > 0 ? idServicio : 1);
         json.put("horaLocal", LocalDateTime.now(ZoneId.systemDefault()).format(FORMATO_HORA_LOCAL_GP));
-        json.put("upc", ("GP" + trace).substring(0, Math.min(15, ("GP" + trace).length())));
+        json.put("upc", construirUpcGestoPago(trace));
         json.put("unidad", String.format("%03d", idDistribuidorGestoPago));
 
         String ref1 = request.getReferencia1().trim();
@@ -1315,20 +1363,24 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         cuenta.setSaldo(saldoNuevo);
         cuentaRepository.save(cuenta);
 
+        String upc = construirUpcGestoPago(trace);
         String idTx = tieneTexto(parsed.idTx) ? parsed.idTx : "GP-" + trace;
         String auth = tieneTexto(parsed.numAutorizacion) ? parsed.numAutorizacion : trace;
         String msg = tieneTexto(parsed.texto) ? parsed.texto : "Operacion realizada con exito";
+        String leyenda = resolverLeyendaProductoGestoPagoMx(request, parsed.legend);
 
-        TicketData ticket = construirTicketGestoPagoMx(request, tipoOp, trace, auth, monto, parsed.pin, parsed.legend, false);
+        TicketData ticket = construirTicketGestoPagoMx(
+                request, tipoOp, trace, upc, auth, monto, parsed.pin, leyenda, false, true, msg);
         TransaccionPago tx = construirEntidadTransaccion(
                 request, cuenta, tipoOp, trace, monto, idTx, auth, "01", msg, ESTADO_EXITOSA, ticket);
         tx.setProveedor(PROVEEDOR_GESTOPAGO);
         tx.setSenTxCifrado(signed);
+        tx.setUpc(upc);
         TransaccionPago guardada = transaccionPagoRepository.save(tx);
 
         PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoNuevo,
-                monto, idTx, auth, trace, "01", msg, ESTADO_EXITOSA, false, PROVEEDOR_GESTOPAGO, ticket);
+                monto, idTx, auth, trace, "01", msg, ESTADO_EXITOSA, false, PROVEEDOR_GESTOPAGO, ticket, leyenda);
         resp.setPinContenido(parsed.pin);
         resp.setRespuestaRealProveedor(rawXml);
         return resp;
@@ -1345,18 +1397,25 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String rawXml) {
         BigDecimal monto = limpiarMonto(request.getMonto());
         BigDecimal saldoAnterior = limpiarMonto(cuenta.getSaldo());
-        String msg = tieneTexto(parsed.texto) ? parsed.texto : "Transaccion rechazada por GestoPago";
+        String upc = construirUpcGestoPago(trace);
+        String msg = tieneTexto(parsed.texto) ? parsed.texto : "Operación rechazada por GestoPago";
+        String authMostrar = tieneTexto(parsed.numAutorizacion) ? parsed.numAutorizacion.trim() : "-1";
+        String leyenda = resolverLeyendaProductoGestoPagoMx(request, parsed.legend);
+
+        TicketData ticket = construirTicketGestoPagoMx(
+                request, tipoOp, trace, upc, authMostrar, monto, parsed.pin, leyenda, false, false, msg);
         TransaccionPago tx = construirEntidadTransaccion(
-                request, cuenta, tipoOp, trace, monto, parsed.idTx, parsed.numAutorizacion,
-                parsed.codigo, msg, estado, null);
+                request, cuenta, tipoOp, trace, monto, parsed.idTx, authMostrar,
+                parsed.codigo, msg, estado, ticket);
         tx.setProveedor(PROVEEDOR_GESTOPAGO);
         tx.setSenTxCifrado(signed);
+        tx.setUpc(upc);
         TransaccionPago guardada = transaccionPagoRepository.save(tx);
 
         PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoAnterior,
-                monto, parsed.idTx, parsed.numAutorizacion, trace, parsed.codigo, msg,
-                estado, false, PROVEEDOR_GESTOPAGO, null);
+                monto, parsed.idTx, authMostrar, trace, parsed.codigo, msg,
+                estado, false, PROVEEDOR_GESTOPAGO, ticket, leyenda);
         resp.setRespuestaRealProveedor(rawXml);
         return resp;
     }
@@ -1370,6 +1429,38 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String rawXmlOficialPrevio) {
         BigDecimal monto = limpiarMonto(request.getMonto());
         BigDecimal saldoAnterior = limpiarMonto(cuenta.getSaldo());
+        String upc = construirUpcGestoPago(trace);
+
+        String simMode = tieneTexto(request.getResultadoSimulado())
+                ? request.getResultadoSimulado().trim().toUpperCase(Locale.ROOT)
+                : "";
+        boolean rechazarSimulacion = "RECHAZADO".equals(simMode) || "-1".equals(simMode);
+        String leyenda = resolverLeyendaProductoGestoPagoMx(request, null);
+
+        if (rechazarSimulacion) {
+            String msgRechazo = "Operación rechazada en simulación GestoPago (-1). No se realizó cargo a tu cuenta.";
+            String idTxRechazo = "GPSIM-REJ-" + trace;
+            String authRechazo = "-1";
+            TicketData ticketRechazo = construirTicketGestoPagoMx(
+                    request, tipoOp, trace, upc, authRechazo, monto, null, leyenda, true, false, msgRechazo);
+            TransaccionPago txRechazo = construirEntidadTransaccion(
+                    request, cuenta, tipoOp, trace, monto, idTxRechazo, authRechazo,
+                    "-1", msgRechazo, ESTADO_RECHAZADA, ticketRechazo);
+            txRechazo.setProveedor(PROVEEDOR_GESTOPAGO_SIMULADO);
+            txRechazo.setSenTxCifrado("GESTOPAGO_SIMULADO_RECHAZO:" + trace);
+            txRechazo.setUpc(upc);
+            TransaccionPago guardadaRechazo = transaccionPagoRepository.save(txRechazo);
+
+            log.info("Pago GestoPago MX simulado RECHAZADO (-1) registrado - idTx={} cuenta={} upc={}",
+                    guardadaRechazo.getId(), cuenta.getNumeroCuenta(), upc);
+            PagoPuntoredResponse respRechazo = construirRespuestaPagoMx(
+                    guardadaRechazo, request, cuenta, saldoAnterior, saldoAnterior,
+                    monto, idTxRechazo, authRechazo, trace, "-1", msgRechazo,
+                    ESTADO_RECHAZADA, true, PROVEEDOR_GESTOPAGO_SIMULADO, ticketRechazo, leyenda);
+            respRechazo.setRespuestaRealProveedor(rawXmlOficialPrevio);
+            return respRechazo;
+        }
+
         BigDecimal saldoNuevo = limpiarMonto(saldoAnterior.subtract(monto));
         cuenta.setSaldo(saldoNuevo);
         cuentaRepository.save(cuenta);
@@ -1379,24 +1470,26 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         String pinDigital = OP_PIN.equals(tipoOp)
                 ? String.format("GP%04d-%04d-%04d", random.nextInt(10_000), random.nextInt(10_000), random.nextInt(10_000))
                 : null;
-        String legend = OP_PIN.equals(tipoOp)
-                ? "Ingresa este PIN en el portal oficial del proveedor para canjear tu tarjeta digital."
-                : null;
+        if (OP_PIN.equals(tipoOp) && tieneTexto(leyenda)) {
+            leyenda = "PIN digital listo para canje en el portal oficial del proveedor. " + leyenda;
+        }
 
-        TicketData ticket = construirTicketGestoPagoMx(request, tipoOp, trace, authCode, monto, pinDigital, legend, true);
+        TicketData ticket = construirTicketGestoPagoMx(
+                request, tipoOp, trace, upc, authCode, monto, pinDigital, leyenda, true, true, mensajeDetalle);
         TransaccionPago tx = construirEntidadTransaccion(
                 request, cuenta, tipoOp, trace, monto, idTxProveedor, authCode,
                 "01", mensajeDetalle, ESTADO_EXITOSA, ticket);
         tx.setProveedor(PROVEEDOR_GESTOPAGO_SIMULADO);
         tx.setSenTxCifrado("GESTOPAGO_SIMULADO:" + trace);
+        tx.setUpc(upc);
         TransaccionPago guardada = transaccionPagoRepository.save(tx);
 
-        log.info("Pago GestoPago MX simulado registrado - idTx={} cuenta={} monto={} MXN",
-                guardada.getId(), cuenta.getNumeroCuenta(), monto);
+        log.info("Pago GestoPago MX simulado ACEPTADO (1) registrado - idTx={} cuenta={} monto={} upc={}",
+                guardada.getId(), cuenta.getNumeroCuenta(), monto, upc);
         PagoPuntoredResponse resp = construirRespuestaPagoMx(
                 guardada, request, cuenta, saldoAnterior, saldoNuevo,
                 monto, idTxProveedor, authCode, trace, "01", mensajeDetalle,
-                ESTADO_EXITOSA, true, PROVEEDOR_GESTOPAGO_SIMULADO, ticket);
+                ESTADO_EXITOSA, true, PROVEEDOR_GESTOPAGO_SIMULADO, ticket, leyenda);
         resp.setPinContenido(pinDigital);
         resp.setRespuestaRealProveedor(rawXmlOficialPrevio);
         return resp;
@@ -1417,7 +1510,8 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String estado,
             boolean simulada,
             String proveedor,
-            TicketData ticket) {
+            TicketData ticket,
+            String leyenda) {
         boolean exitosa = ESTADO_EXITOSA.equals(estado);
         PagoPuntoredResponse response = new PagoPuntoredResponse();
         response.setCodigo(exitosa ? 0 : MensajeError.PUNTORED_PAGO_RECHAZADO.getCodigo());
@@ -1429,6 +1523,9 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         response.setIdTransaccionLocal(guardada.getId());
         response.setIdTransaccionProveedor(idTxProveedor);
         response.setCodigoAutorizacion(authCode);
+        response.setUpc(guardada.getUpc());
+        response.setIndicadorResultado(exitosa ? 1 : -1);
+        response.setLeyenda(leyenda);
         response.setTrace(trace);
         response.setCodigoRespuestaProveedor(codigoProveedor);
         response.setMensajeProveedor(mensajeProveedor);
@@ -1451,41 +1548,86 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             PagoPuntoredRequest req,
             String tipoOp,
             String trace,
+            String upc,
             String authCode,
             BigDecimal monto,
             String pinDigital,
             String legend,
-            boolean simulado) {
+            boolean simulado,
+            boolean aceptada,
+            String mensajeResultado) {
         TicketData ticket = new TicketData();
+        String indicadorStr = aceptada ? "1" : "-1";
+        String estadoDesc = aceptada ? "Operación Aceptada" : "Operación Rechazada";
+        String nombreProd = tieneTexto(req.getNombreProducto()) ? req.getNombreProducto().trim() : req.getNombreServicio();
+
         ticket.setEncabezado(simulado
                 ? "GESTOPAGO / PUNTORED MÉXICO • RESPALDO SIMULADO"
                 : "GESTOPAGO / PUNTORED MÉXICO • COMPROBANTE OFICIAL");
-        ticket.setTitulo(simulado
-                ? "COMPROBANTE DE OPERACIÓN SIMULADA (MXN)"
-                : "TRANSACCIÓN EXITOSA (MXN)");
+        ticket.setTitulo(aceptada
+                ? (simulado ? "OPERACIÓN ACEPTADA • SIMULACIÓN (1)" : "OPERACIÓN ACEPTADA • OFICIAL (1)")
+                : (simulado ? "OPERACIÓN RECHAZADA • SIMULACIÓN (-1)" : "OPERACIÓN RECHAZADA • OFICIAL (-1)"));
         Map<String, Object> cuerpo = new LinkedHashMap<>();
-        cuerpo.put("Operación", tipoOp);
+        cuerpo.put("Producto", nombreProd);
         cuerpo.put("Servicio", req.getNombreServicio());
-        if (tieneTexto(req.getNombreProducto())) {
-            cuerpo.put("Producto", req.getNombreProducto());
-        }
+        cuerpo.put("Operación", tipoOp);
+        cuerpo.put("Estado", estadoDesc);
+        cuerpo.put("Resultado (-1 / 1)", indicadorStr);
+        cuerpo.put("UPC", upc);
         cuerpo.put("Referencia / Línea", req.getReferencia1().trim());
         cuerpo.put("Importe", "$" + monto + " MXN");
-        cuerpo.put("Autorización", authCode);
+        cuerpo.put("Autorización / Folio", tieneTexto(authCode) ? authCode : indicadorStr);
         cuerpo.put("Trace", trace);
-        if (tieneTexto(pinDigital)) {
+        if (!aceptada && tieneTexto(mensajeResultado)) {
+            cuerpo.put("Motivo", mensajeResultado);
+        }
+        if (aceptada && tieneTexto(pinDigital)) {
             cuerpo.put("PIN Digital", pinDigital);
         }
         if (tieneTexto(legend)) {
-            cuerpo.put("Instrucciones", legend);
+            cuerpo.put("Leyenda / Quejas y Apelaciones", legend);
         }
         cuerpo.put("Modalidad", simulado ? "SIMULACIÓN / RESPALDO AUTOMÁTICO" : "GESTOPAGO OFICIAL");
         ticket.setCuerpo(cuerpo);
-        ticket.setPiePagina(simulado
-                ? "Operación ejecutada con respaldo simulado de GestoPago México tras validar referencia, saldo y 2FA."
-                : "Conserva este comprobante para cualquier aclaración ante el proveedor.");
+        ticket.setPiePagina(tieneTexto(legend)
+                ? legend
+                : (aceptada
+                        ? "Conserva este comprobante para cualquier aclaración ante el proveedor."
+                        : "Operación no aplicada. Para aclaraciones o apelaciones comunícate al soporte indicado."));
         ticket.setLogoUrl(req.getLogoUrl());
         return ticket;
+    }
+
+    private String construirUpcGestoPago(String trace) {
+        String raw = "GP" + (tieneTexto(trace) ? trace.trim() : "0");
+        return raw.substring(0, Math.min(15, raw.length()));
+    }
+
+    private String resolverLeyendaProductoGestoPagoMx(PagoPuntoredRequest req, String legendXml) {
+        if (tieneTexto(legendXml)) {
+            return InputSanitizer.limpiarTextoSeguro(legendXml, 500);
+        }
+        int idProd = parseEnteroSeguro(req.getCodigoProducto());
+        int idServ = parseEnteroSeguro(tieneTexto(req.getIdConvenio()) ? req.getIdConvenio() : req.getCodigoProveedor());
+        if (productoRepository != null && idProd > 0 && idServ > 0) {
+            try {
+                Optional<Producto> prodOpt = productoRepository
+                        .findFirstByIdProductoAndIdServicioOrderByFechaActualizacionDesc(idProd, idServ);
+                if (prodOpt.isPresent() && tieneTexto(prodOpt.get().getDescripcion())) {
+                    String desc = prodOpt.get().getDescripcion().trim();
+                    String lower = desc.toLowerCase(Locale.ROOT);
+                    if (lower.contains("800") || lower.contains("queja") || lower.contains("aclar")
+                            || lower.contains("apelac") || lower.contains("tel")) {
+                        return desc;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (tieneTexto(req.getLeyendaProducto())) {
+            return InputSanitizer.limpiarTextoSeguro(req.getLeyendaProducto(), 500);
+        }
+        return GestoPagoMxCatalogoFallback.resolverLeyendaPorServicio(idServ > 0 ? idServ : null, req.getNombreServicio());
     }
 
     private BigDecimal resolverPrecioProductoGestoPagoMx(
@@ -1574,7 +1716,13 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
             String idTx = resp.has("ID_TX") ? String.valueOf(resp.opt("ID_TX")) : null;
             String numAut = resp.has("NUM_AUTORIZACION") ? String.valueOf(resp.opt("NUM_AUTORIZACION")) : null;
             String pin = msg != null && msg.has("PIN") ? String.valueOf(msg.opt("PIN")) : (resp.has("PIN") ? String.valueOf(resp.opt("PIN")) : null);
-            String legend = msg != null && msg.has("legend") ? String.valueOf(msg.opt("legend")) : null;
+            String legend = msg != null && msg.has("legend")
+                    ? String.valueOf(msg.opt("legend"))
+                    : (msg != null && msg.has("LEYENDA")
+                            ? String.valueOf(msg.opt("LEYENDA"))
+                            : (resp.has("legend")
+                                    ? String.valueOf(resp.opt("legend"))
+                                    : (resp.has("LEYENDA") ? String.valueOf(resp.opt("LEYENDA")) : null)));
             BigDecimal saldo = null;
             Object saldoObj = msg != null && msg.has("SALDO") ? msg.opt("SALDO") : resp.opt("SALDO");
             if (saldoObj != null && !String.valueOf(saldoObj).isBlank()) {
@@ -1917,11 +2065,21 @@ public class PuntoredPagoServiceImpl implements PuntoredPagoService {
         item.setMonto(tx.getMonto());
         item.setIdTransaccionProveedor(tx.getIdTxGestoPago());
         item.setCodigoAutorizacion(tx.getNumAutorizacion());
+        item.setUpc(tx.getUpc());
         item.setTrace(tx.getTrace());
         item.setCodigoRespuesta(tx.getCodigoRespuesta());
         item.setMensajeRespuesta(tx.getMensajeRespuesta());
-        item.setEstado(tieneTexto(tx.getEstado()) ? tx.getEstado() : ESTADO_EXITOSA);
-        item.setTicket(deserializarTicket(tx.getTicketJson()));
+        String estadoNorm = tieneTexto(tx.getEstado()) ? tx.getEstado() : ESTADO_EXITOSA;
+        item.setEstado(estadoNorm);
+        item.setIndicadorResultado(ESTADO_EXITOSA.equalsIgnoreCase(estadoNorm) ? 1 : -1);
+        TicketData ticketItem = deserializarTicket(tx.getTicketJson());
+        item.setTicket(ticketItem);
+        if (ticketItem != null && ticketItem.getCuerpo() != null) {
+            Object ley = ticketItem.getCuerpo().get("Leyenda / Quejas y Apelaciones");
+            if (ley != null && tieneTexto(String.valueOf(ley))) {
+                item.setLeyenda(String.valueOf(ley));
+            }
+        }
         item.setFechaRegistro(tx.getFechaRegistro());
         return item;
     }

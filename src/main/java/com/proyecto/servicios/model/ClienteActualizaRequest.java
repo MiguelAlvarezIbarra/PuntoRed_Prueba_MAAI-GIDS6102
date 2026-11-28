@@ -1,5 +1,6 @@
 package com.proyecto.servicios.model;
 
+import com.proyecto.servicios.util.ValidEmailDomain;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
@@ -30,8 +31,11 @@ public class ClienteActualizaRequest {
     @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "El nombre solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
     private String nombre;
 
-    @Pattern(regexp = "^(?:(?=.{1,50}$)[\\p{L}]+(?: [\\p{L}]+)*)?$", message = "El segundo nombre solo permite letras con un solo espacio entre palabras")
+    @Pattern(regexp = "^(?:(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*)?$", message = "El segundo nombre debe tener al menos 3 letras y un solo espacio entre palabras")
     private String segundoNombre;
+
+    @Pattern(regexp = "^(?:(?=.{3,80}$)[\\p{L}]+(?: [\\p{L}]+)*)?$", message = "Los nombres adicionales deben tener entre 3 y 80 letras con un solo espacio entre palabras")
+    private String tercerNombre;
 
     @NotBlank(message = "El apellido paterno es obligatorio")
     @Pattern(regexp = "^(?=.{3,50}$)[\\p{L}]+(?: [\\p{L}]+)*$", message = "El apellido paterno solo permite letras con un solo espacio entre palabras (3 a 50 caracteres)")
@@ -57,10 +61,7 @@ public class ClienteActualizaRequest {
     private String estadoCivil;
 
     @NotBlank(message = "El correo es obligatorio")
-    @Pattern(
-            regexp = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,15}$",
-            message = "El correo debe tener un formato valido sin espacios"
-    )
+    @ValidEmailDomain(message = "El correo debe incluir un dominio valido (por ejemplo @gmail.com o @empresa.mx)")
     @Size(max = 100, message = "El correo no debe exceder 100 caracteres")
     private String correo;
 
@@ -73,15 +74,15 @@ public class ClienteActualizaRequest {
 
     @NotBlank(message = "La ocupacion es obligatoria")
     @Pattern(
-            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
-            message = "La ocupacion contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+            regexp = "^(?=.{3,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La ocupacion requiere entre 3 y 80 caracteres validos"
     )
     private String ocupacion;
 
     @NotBlank(message = "La empresa es obligatoria")
     @Pattern(
-            regexp = "^(?=.{2,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
-            message = "La empresa contiene caracteres o espacios invalidos (2 a 80 caracteres)"
+            regexp = "^(?=.{3,80}$)[\\p{L}0-9.,&()'/-]+(?: [\\p{L}0-9.,&()'/-]+)*$",
+            message = "La empresa requiere entre 3 y 80 caracteres validos"
     )
     private String empresa;
 

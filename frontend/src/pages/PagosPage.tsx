@@ -57,6 +57,7 @@ export const PagosPage: React.FC<PagosPageProps> = ({
   const [useDevice2fa, setUseDevice2fa] = useState(deviceAuthStatus.platformAvailable);
   const [pinSolicitado, setPinSolicitado] = useState<Pin2faResponse | null>(null);
   const [pin2fa, setPin2fa] = useState('');
+  const [resultadoSimulado, setResultadoSimulado] = useState<'1' | '-1'>('1');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   const [sendingPin, setSendingPin] = useState(false);
@@ -376,6 +377,8 @@ export const PagosPage: React.FC<PagosPageProps> = ({
         metodo2fa: useDevice2fa ? 'BIOMETRIA_MOVIL' : 'PIN_CORREO',
         biometriaVerificada: useDevice2fa ? true : undefined,
         usarRespaldoSimulado,
+        resultadoSimulado: usarRespaldoSimulado ? resultadoSimulado : undefined,
+        leyendaProducto: servicio.leyenda || servicio.descripcion || undefined,
         pin2fa: useDevice2fa ? undefined : sanitizeDigitsOnly(pin2fa, 6),
       });
 
@@ -950,6 +953,30 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                 </label>
               </div>
 
+              {usarRespaldoSimulado && (
+                <div className="mb-3 p-3 rounded-3 border bg-body-tertiary">
+                  <div className="small fw-semibold mb-2">
+                    Respuesta simulada en caso de fallback ({'1'} Aceptada / {'-1'} Rechazada)
+                  </div>
+                  <div className="btn-group btn-group-sm w-100" role="group">
+                    <button
+                      type="button"
+                      className={`btn ${resultadoSimulado === '1' ? 'btn-success' : 'btn-outline-secondary'}`}
+                      onClick={() => setResultadoSimulado('1')}
+                    >
+                      1 · Operación Aceptada
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${resultadoSimulado === '-1' ? 'btn-danger' : 'btn-outline-secondary'}`}
+                      onClick={() => setResultadoSimulado('-1')}
+                    >
+                      -1 · Operación Rechazada
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="btn btn-success btn-lg w-100 fw-semibold"
@@ -1017,11 +1044,47 @@ export const PagosPage: React.FC<PagosPageProps> = ({
                   />
                 </div>
                 <h5 className="fw-bold mb-1">{resultadoPago.nombreProducto || resultadoPago.nombreServicio}</h5>
+                <div className="d-flex justify-content-center gap-2 my-1">
+                  <span
+                    className={`badge ${
+                      (resultadoPago.indicadorResultado ?? (resultadoPago.estado === 'EXITOSA' ? 1 : -1)) === 1
+                        ? 'text-bg-success'
+                        : 'text-bg-danger'
+                    }`}
+                  >
+                    Resultado:{' '}
+                    {(resultadoPago.indicadorResultado ?? (resultadoPago.estado === 'EXITOSA' ? 1 : -1)) === 1
+                      ? '1 (Operación Aceptada)'
+                      : '-1 (Operación Rechazada)'}
+                  </span>
+                </div>
                 <div className="fs-3 fw-bold text-primary">{formatCurrency(resultadoPago.monto)}</div>
                 <div className="small text-body-secondary">{resultadoPago.mensaje}</div>
+                {resultadoPago.correoComprobante && (
+                  <div
+                    className={`small mt-2 px-2 py-1 rounded-2 d-inline-block ${
+                      resultadoPago.comprobanteEnviadoCorreo
+                        ? 'bg-success-subtle text-success-emphasis'
+                        : 'bg-body-secondary text-body-secondary'
+                    }`}
+                  >
+                    <i className="bi bi-envelope-check me-1" />
+                    {resultadoPago.comprobanteEnviadoCorreo
+                      ? `Comprobante enviado al correo ${resultadoPago.correoComprobante}`
+                      : `Comprobante digital listo (destino: ${resultadoPago.correoComprobante})`}
+                  </div>
+                )}
               </div>
 
               <div className="small d-flex flex-column gap-2 mb-3">
+                <div className="d-flex justify-content-between">
+                  <span className="text-body-secondary">Producto:</span>
+                  <strong className="text-end">{resultadoPago.nombreProducto || resultadoPago.nombreServicio}</strong>
+                </div>
+                <div className="d-flex justify-content-between">
+                  <span className="text-body-secondary">UPC enviado:</span>
+                  <strong className="font-monospace">{resultadoPago.upc || '—'}</strong>
+                </div>
                 <div className="d-flex justify-content-between">
                   <span className="text-body-secondary">Folio Proveedor:</span>
                   <strong className="font-monospace">

@@ -765,6 +765,85 @@ class PuntoredServicesTest {
         ValidacionReferenciaResponse cod55Res = pagoMx.validarReferencia(valCfeReal, owner);
         assertThat(cod55Res.getReferenciaValida()).isFalse();
         assertThat(cod55Res.getMensajeConvenio()).doesNotContain("validIPS").doesNotContain("10.0.0.1");
+
+        // 7. Part B & C: Ticket completo con UPC, resultado (-1 o 1), leyenda y envio al correo en Modo Real (-1) y Simulado (-1 y 1)
+        var correoSvcMock = org.mockito.Mockito.mock(Correo2faService.class);
+        when(correoSvcMock.enviarComprobantePago(anyString(), anyString(), any())).thenReturn(true);
+        pagoMx.setCorreo2faService(correoSvcMock);
+
+        String xmlRechazoRealConAutMenosUno = "<RESPONSE><MENSAJE><CODIGO>24</CODIGO>"
+                + "<TEXTO>Operacion rechazada por saldo insuficiente en terminal</TEXTO>"
+                + "<legend>Para dudas, aclaraciones o quejas llame al 800 101 0288.</legend>"
+                + "</MENSAJE><ID_TX>998877</ID_TX><NUM_AUTORIZACION>-1</NUM_AUTORIZACION></RESPONSE>";
+        when(gpClient.sendTx(eq("Bearer gp-jwt-ok"), anyString())).thenReturn(xmlRechazoRealConAutMenosUno);
+        when(gpTokenSvc.obtenerTokenActual()).thenReturn(Optional.of(gpTok));
+
+        ValidacionReferenciaResponse valRealRechazo = pagoMx.validarReferencia(valRecReal, owner);
+        PagoPuntoredRequest reqRealMenosUno = construirPagoRequest(valRealRechazo, new BigDecimal("50.00"));
+        reqRealMenosUno.setIdConvenio("115");
+        reqRealMenosUno.setCodigoProducto("3002");
+        reqRealMenosUno.setNombreServicio("AT&T");
+        reqRealMenosUno.setNombreProducto("AT&T $50");
+        reqRealMenosUno.setReferencia1("5512345678");
+        reqRealMenosUno.setSimularPago(false);
+        reqRealMenosUno.setUsarRespaldoSimulado(false);
+        usuario = crearUsuarioConPin(PIN_2FA);
+        when(usuarioRepository.findByCliente_Id(10)).thenReturn(Optional.of(usuario));
+
+        PagoPuntoredResponse resRealMenosUno = pagoMx.realizarPago(reqRealMenosUno, owner);
+        assertThat(resRealMenosUno.getEstado()).isEqualTo("RECHAZADA");
+        assertThat(resRealMenosUno.getIndicadorResultado()).isEqualTo(-1);
+        assertThat(resRealMenosUno.getUpc()).startsWith("GP");
+        assertThat(resRealMenosUno.getComprobanteEnviadoCorreo()).isTrue();
+        assertThat(resRealMenosUno.getCorreoComprobante()).isEqualTo("a***@correo.com");
+        assertThat(resRealMenosUno.getTicket()).isNotNull();
+        assertThat(resRealMenosUno.getTicket().getTitulo()).contains("RECHAZADA").contains("-1");
+        assertThat(resRealMenosUno.getTicket().getCuerpo())
+                .containsEntry("Producto", "AT&T $50")
+                .containsEntry("Estado", "Operación Rechazada")
+                .containsEntry("Resultado (-1 / 1)", "-1")
+                .containsKey("UPC");
+        assertThat(String.valueOf(resRealMenosUno.getTicket().getCuerpo().get("Leyenda / Quejas y Apelaciones")))
+                .contains("800 101 0288");
+
+        // Simulado RECHAZADO (-1): no descuenta saldo pero genera ticket completo y envia comprobante de rechazo al correo
+        BigDecimal saldoPreSimRechazo = cuenta.getSaldo();
+        ValidarReferenciaRequest valSimReq = new ValidarReferenciaRequest();
+        valSimReq.setTipoOperacion("RECARGA");
+        valSimReq.setIdConvenio("133");
+        valSimReq.setCodigoProducto("582");
+        valSimReq.setReferencia1("5512345678");
+        valSimReq.setMontoReferencia(new BigDecimal("20.00"));
+        valSimReq.setUsarRespaldoSimulado(true);
+        ValidacionReferenciaResponse valSim = pagoMx.validarReferencia(valSimReq, owner);
+        PagoPuntoredRequest reqSimRechazo = construirPagoRequest(valSim, new BigDecimal("20.00"));
+        reqSimRechazo.setIdConvenio("133");
+        reqSimRechazo.setCodigoProducto("582");
+        reqSimRechazo.setNombreServicio("Telcel");
+        reqSimRechazo.setNombreProducto("Telcel $20");
+        reqSimRechazo.setReferencia1("5512345678");
+        reqSimRechazo.setSimularPago(true);
+        reqSimRechazo.setUsarRespaldoSimulado(true);
+        reqSimRechazo.setResultadoSimulado("-1");
+        usuario = crearUsuarioConPin(PIN_2FA);
+        when(usuarioRepository.findByCliente_Id(10)).thenReturn(Optional.of(usuario));
+
+        PagoPuntoredResponse resSimRechazo = pagoMx.realizarPago(reqSimRechazo, owner);
+        assertThat(resSimRechazo.getEstado()).isEqualTo("RECHAZADA");
+        assertThat(resSimRechazo.getSimulada()).isTrue();
+        assertThat(resSimRechazo.getIndicadorResultado()).isEqualTo(-1);
+        assertThat(resSimRechazo.getUpc()).startsWith("GP");
+        assertThat(resSimRechazo.getComprobanteEnviadoCorreo()).isTrue();
+        assertThat(resSimRechazo.getSaldoNuevo()).isEqualByComparingTo(saldoPreSimRechazo);
+        assertThat(resSimRechazo.getTicket()).isNotNull();
+        assertThat(resSimRechazo.getTicket().getCuerpo())
+                .containsEntry("Producto", "Telcel $20")
+                .containsEntry("Estado", "Operación Rechazada")
+                .containsEntry("Resultado (-1 / 1)", "-1");
+        assertThat(String.valueOf(resSimRechazo.getTicket().getCuerpo().get("Leyenda / Quejas y Apelaciones")))
+                .contains("800 710 5687");
+        org.mockito.Mockito.verify(correoSvcMock, org.mockito.Mockito.times(2))
+                .enviarComprobantePago(eq("ana@correo.com"), eq("Ana"), any());
     }
 
     private PuntoredHttpResult okResult(String json) throws Exception {
@@ -777,6 +856,7 @@ class PuntoredServicesTest {
         cliente.setNombre("Ana");
         cliente.setApellidoPaterno("Lopez");
         cliente.setApellidoMaterno("Perez");
+        cliente.setCorreo("ana@correo.com");
         cliente.setActivo(true);
 
         Cuenta cuenta = new Cuenta();

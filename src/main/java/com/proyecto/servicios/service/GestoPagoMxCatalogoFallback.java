@@ -255,10 +255,67 @@ public final class GestoPagoMxCatalogoFallback {
         dto.setPrecio(precio);
         dto.setNombreProducto(nombreProducto);
         dto.setNombreServicio(nombreServicio);
-        dto.setDescripcion(descripcion);
+        String leyenda = resolverLeyendaPorServicio(idServicio, nombreServicio);
+        dto.setLeyenda(leyenda);
+        dto.setDescripcion(descripcion + " " + leyenda);
         dto.setLogoUrl(LOGO_BASE + idServicio + ".png");
         dto.setCategoria(categoria);
         dto.setTipoOperacion(tipoOperacion);
         return dto;
+    }
+
+    /**
+     * Genera la leyenda oficial-compatible de aclaraciones, apelaciones y quejas con numero telefonico
+     * de atencion para cada proveedor de servicios en Mexico.
+     */
+    public static String resolverLeyendaPorServicio(Integer idServicio, String nombreServicio) {
+        String norm = nombreServicio != null ? nombreServicio.trim().toLowerCase() : "";
+        if (norm.contains("telcel") || Integer.valueOf(133).equals(idServicio)
+                || Integer.valueOf(159).equals(idServicio) || Integer.valueOf(160).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Telcel al *264 o al 800 710 5687, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("at&t") || norm.contains("att") || Integer.valueOf(115).equals(idServicio)
+                || Integer.valueOf(108).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a AT&T Mexico al *611 o al 800 101 0288, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("movistar") || Integer.valueOf(87).equals(idServicio) || Integer.valueOf(124).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Movistar al *611 o al 800 888 8366, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("unefon") || Integer.valueOf(116).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Unefon al 800 333 0611, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("virgin") || Integer.valueOf(104).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Virgin Mobile al 800 880 0847, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("cfe") || Integer.valueOf(166).equals(idServicio) || Integer.valueOf(153).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a CFE al 071 (800 888 0071), o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("telmex") || Integer.valueOf(107).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Telmex al 800 123 2222, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("izzi") || Integer.valueOf(76).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a izzi al 800 120 5000, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("totalplay") || Integer.valueOf(85).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Totalplay al 800 510 0510, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("megacable") || Integer.valueOf(167).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Megacable al 33 9690 0000, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("sky") || Integer.valueOf(168).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Sky al 55 5169 0000, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("dish") || Integer.valueOf(61).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Dish al 55 9628 3474, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("infonavit") || Integer.valueOf(53).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Infonatel al 800 008 3900, o al soporte GestoPago 800 004 3786.";
+        }
+        if (norm.contains("coppel") || Integer.valueOf(164).equals(idServicio)) {
+            return "Para dudas, aclaraciones, apelaciones o quejas comuniquese a Coppel al 800 220 7735, o al soporte GestoPago 800 004 3786.";
+        }
+        String etiqueta = (nombreServicio != null && !nombreServicio.isBlank()) ? nombreServicio.trim() : "el proveedor";
+        return "Para dudas, aclaraciones, apelaciones o quejas sobre " + etiqueta
+                + " comuniquese al Centro de Atencion GestoPago al 800 004 3786 (Lunes a Domingo 08:00-22:00 h).";
     }
 }

@@ -2,6 +2,8 @@ package com.proyecto.servicios.service.Impl;
 
 import com.proyecto.servicios.config.SeguridadGuard;
 import com.proyecto.servicios.config.SeguridadGuard.InfoToken;
+import com.proyecto.servicios.entity.sf.CatNacionalidad;
+import com.proyecto.servicios.entity.sf.CatPais;
 import com.proyecto.servicios.entity.sf.Cliente;
 import com.proyecto.servicios.entity.sf.Cuenta;
 import com.proyecto.servicios.entity.sf.Domicilio;
@@ -24,11 +26,13 @@ import com.proyecto.servicios.repositorys.sf.ClienteSpecification;
 import com.proyecto.servicios.repositorys.sf.CuentaRepository;
 import com.proyecto.servicios.repositorys.sf.DomicilioRepository;
 import com.proyecto.servicios.service.ClienteService;
+import com.proyecto.servicios.service.RegistroCatalogoService;
 import com.proyecto.servicios.service.UsuarioService;
 import com.proyecto.servicios.util.GeneradorCuenta;
 import com.proyecto.servicios.util.Roles;
 import com.proyecto.servicios.util.ValidadorRfcCurp;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -56,9 +60,13 @@ public class ClienteServiceImpl implements ClienteService {
     private final SeguridadGuard seguridadGuard;
     private final GeneradorCuenta generadorCuenta = new GeneradorCuenta();
 
+    @Autowired(required = false)
+    private RegistroCatalogoService registroCatalogoService;
+
     @Value("${cuenta.saldo-inicial:0.00}")
     private BigDecimal saldoInicial = BigDecimal.ZERO;
 
+    @Autowired
     public ClienteServiceImpl(
             ClienteRepository clienteRepository,
             DomicilioRepository domicilioRepository,
@@ -136,7 +144,8 @@ public class ClienteServiceImpl implements ClienteService {
         }
 
         cliente.setNombre(request.getNombre());
-        cliente.setSegundoNombre(request.getSegundoNombre());
+        cliente.setSegundoNombre(limpiarOpcional(request.getSegundoNombre()));
+        cliente.setTercerNombre(limpiarOpcional(request.getTercerNombre()));
         cliente.setApellidoPaterno(request.getApellidoPaterno());
         cliente.setApellidoMaterno(request.getApellidoMaterno());
         cliente.setSexo(request.getSexo());
@@ -255,11 +264,34 @@ public class ClienteServiceImpl implements ClienteService {
 
     private void validarNacionalidadYPais(String nacionalidad, DomicilioRequest domicilio) {
         if (!catNacionalidadRepository.existsByNombre(nacionalidad)) {
-            throw new ValidacionException(MensajeError.CATALOGO_NACIONALIDAD_INVALIDA);
+            if (registroCatalogoService != null
+                    && registroCatalogoService.obtenerCatalogosRegistro().getNacionalidades()
+                    .stream().anyMatch(n -> n.equalsIgnoreCase(nacionalidad.trim()))) {
+                CatNacionalidad nuevaNac = new CatNacionalidad();
+                nuevaNac.setNombre(nacionalidad.trim());
+                catNacionalidadRepository.save(nuevaNac);
+            } else {
+                throw new ValidacionException(MensajeError.CATALOGO_NACIONALIDAD_INVALIDA);
+            }
         }
         if (domicilio != null && domicilio.getPais() != null && !catPaisRepository.existsByNombre(domicilio.getPais())) {
-            throw new ValidacionException(MensajeError.CATALOGO_PAIS_INVALIDO);
+            String pais = domicilio.getPais().trim();
+            if (registroCatalogoService != null && registroCatalogoService.esPaisReconocido(pais)) {
+                CatPais nuevoPais = new CatPais();
+                nuevoPais.setNombre(pais);
+                catPaisRepository.save(nuevoPais);
+            } else {
+                throw new ValidacionException(MensajeError.CATALOGO_PAIS_INVALIDO);
+            }
         }
+    }
+
+    private static String limpiarOpcional(String valor) {
+        if (valor == null) {
+            return null;
+        }
+        String trimmed = valor.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void validarMayorEdad(LocalDate fechaNacimiento) {
@@ -289,7 +321,8 @@ public class ClienteServiceImpl implements ClienteService {
 
     private void copiarDatosBasicos(Cliente cliente, ClienteRequest request) {
         cliente.setNombre(request.getNombre());
-        cliente.setSegundoNombre(request.getSegundoNombre());
+        cliente.setSegundoNombre(limpiarOpcional(request.getSegundoNombre()));
+        cliente.setTercerNombre(limpiarOpcional(request.getTercerNombre()));
         cliente.setApellidoPaterno(request.getApellidoPaterno());
         cliente.setApellidoMaterno(request.getApellidoMaterno());
         cliente.setFechaNacimiento(request.getFechaNacimiento());
@@ -373,6 +406,7 @@ public class ClienteServiceImpl implements ClienteService {
         ClienteData data = new ClienteData();
         data.setNombre(cliente.getNombre());
         data.setSegundoNombre(cliente.getSegundoNombre());
+        data.setTercerNombre(cliente.getTercerNombre());
         data.setApellidoPaterno(cliente.getApellidoPaterno());
         data.setApellidoMaterno(cliente.getApellidoMaterno());
         data.setFechaNacimiento(cliente.getFechaNacimiento());

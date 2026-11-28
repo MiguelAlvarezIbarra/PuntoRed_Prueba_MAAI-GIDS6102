@@ -826,5 +826,65 @@ void main() {
       );
       expect(dec.text, '125.45');
     });
+
+    test('CURP/RFC con 3 nombres, validacion estricta de correo y ticket -1 / UPC / leyenda', () {
+      final curp = AppFormatters.calcularCurpCompleta(
+        nombresCompletos: 'Jose Maria Antonio',
+        apellidoPaterno: 'Ñañez',
+        apellidoMaterno: 'Aguilar',
+        fechaNacimiento: '1990-05-15',
+        sexo: 'H',
+        entidadNacimiento: 'GT',
+      );
+      expect(curp.length, 18);
+      expect(curp.startsWith('XAAA900515HGT'), isTrue);
+
+      final rfc = AppFormatters.calcularRfcCompleto(
+        nombresCompletos: 'Jose Maria Antonio',
+        apellidoPaterno: 'Ñañez',
+        apellidoMaterno: 'Aguilar',
+        fechaNacimiento: '1990-05-15',
+      );
+      expect(rfc.length, 13);
+      expect(rfc.startsWith('XAAA900515'), isTrue);
+
+      expect(AppFormatters.isStrictEmail('usuario@gmail.com'), isTrue);
+      expect(AppFormatters.isStrictEmail('alumno@utng.edu.mx'), isTrue);
+      expect(AppFormatters.isStrictEmail('error@gmial.com'), isFalse);
+      expect(AppFormatters.isStrictEmail('mal@dominio.con'), isFalse);
+
+      final rejected = PagoPuntoredResponse.fromJson({
+        'codigo': 24,
+        'mensaje': 'Operación rechazada',
+        'estado': 'RECHAZADA',
+        'transaccionConfirmada': false,
+        'simulada': true,
+        'numeroCuenta': '848380128311868821',
+        'nombreServicio': 'AT&T',
+        'nombreProducto': 'AT&T \$50',
+        'referencia1': '5512345678',
+        'monto': 50.0,
+        'saldoAnterior': 500.0,
+        'saldoNuevo': 500.0,
+        'upc': 'GP2611270001234',
+        'indicadorResultado': -1,
+        'leyenda': 'Para quejas llame al 800 101 0288',
+        'comprobanteEnviadoCorreo': true,
+        'correoComprobante': 'a***@gmail.com',
+        'ticket': {
+          'titulo': 'OPERACIÓN RECHAZADA (-1)',
+          'cuerpo': {
+            'Producto': 'AT&T \$50',
+            'Estado': 'Operación Rechazada',
+            'Resultado (-1 / 1)': '-1',
+            'UPC': 'GP2611270001234',
+          },
+        },
+      });
+      expect(rejected.indicadorResultado, -1);
+      expect(rejected.upc, 'GP2611270001234');
+      expect(rejected.comprobanteEnviadoCorreo, isTrue);
+      expect(rejected.ticket?.cuerpo?['Resultado (-1 / 1)'], '-1');
+    });
   });
 }
