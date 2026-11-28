@@ -409,7 +409,7 @@ public class RegistroCatalogoService {
         if (set.size() < 60) {
             Locale esMx = Locale.forLanguageTag("es-MX");
             for (String iso : Locale.getISOCountries()) {
-                String nombre = Locale.of("", iso).getDisplayCountry(esMx).trim();
+                String nombre = new Locale.Builder().setRegion(iso).build().getDisplayCountry(esMx).trim();
                 if (!nombre.isEmpty() && nombre.length() <= 60) {
                     set.add(nombre);
                 }
