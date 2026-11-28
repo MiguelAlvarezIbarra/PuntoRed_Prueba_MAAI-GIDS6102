@@ -135,6 +135,10 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
     String profesionSel = AppConstants.profesiones.contains(ocup.text)
         ? ocup.text
         : AppConstants.profesiones.first;
+    List<String> adminColonias = [];
+    String? adminColoniaSel;
+    bool adminCpLoading = false;
+    String? adminCpStatus;
     int rol = AppConstants.rolUsuario;
     String? dlgError;
 
@@ -149,7 +153,6 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
             child: SingleChildScrollView(
               child: Form(
                 key: formKey,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -422,12 +425,112 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       'Núm. exterior *',
                       inputFormatters: [SingleSpaceTextFormatter(maxLength: 20)],
                     ),
-                    _dlgField(
-                      col,
-                      'Colonia (mín. 3) *',
-                      inputFormatters: [SingleSpaceTextFormatter(maxLength: 100)],
-                      validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextFormField(
+                        controller: cp,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(5),
+                        ],
+                        decoration: InputDecoration(
+                          labelText: 'Código Postal (5) *',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          helperText: adminCpStatus,
+                          suffixIcon: adminCpLoading
+                              ? const Padding(
+                                  padding: EdgeInsets.all(10),
+                                  child: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        validator: (v) =>
+                            (v == null || !RegExp(r'^\d{5}$').hasMatch(v.trim()))
+                                ? '5 dígitos requeridos'
+                                : null,
+                        onChanged: (val) async {
+                          final digits = val.trim();
+                          if (digits.length != 5) {
+                            setModalState(() => adminCpStatus = null);
+                            return;
+                          }
+                          setModalState(() {
+                            adminCpLoading = true;
+                            adminCpStatus = 'Buscando CP $digits...';
+                          });
+                          try {
+                            final res = await widget.appState.api.consultarCodigoPostal(digits);
+                            if (!ctx.mounted || cp.text.trim() != digits) return;
+                            setModalState(() {
+                              adminCpLoading = false;
+                              if (res.encontrado) {
+                                if (res.estado.isNotEmpty) est.text = res.estado;
+                                if (res.municipio.isNotEmpty) mun.text = res.municipio;
+                                adminColonias = res.colonias;
+                                if (res.colonias.isNotEmpty) {
+                                  adminColoniaSel = res.colonias.first;
+                                  col.text = res.colonias.first;
+                                }
+                                adminCpStatus = '${res.colonias.length} colonias cargadas';
+                              } else {
+                                adminColonias = [];
+                                adminCpStatus = res.mensaje;
+                              }
+                            });
+                          } catch (_) {
+                            if (ctx.mounted) {
+                              setModalState(() {
+                                adminCpLoading = false;
+                                adminCpStatus = 'Captura manual habilitada';
+                              });
+                            }
+                          }
+                        },
+                      ),
                     ),
+                    if (adminColonias.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey('adm-col-${cp.text}-${adminColonias.length}'),
+                        initialValue: adminColonias.contains(adminColoniaSel)
+                            ? adminColoniaSel
+                            : adminColonias.first,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Colonia *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          ...adminColonias.map((c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c, overflow: TextOverflow.ellipsis),
+                              )),
+                          const DropdownMenuItem(
+                            value: '__OTRA__',
+                            child: Text('Otra colonia (manual)'),
+                          ),
+                        ],
+                        onChanged: (v) => setModalState(() {
+                          adminColoniaSel = v;
+                          if (v != null && v != '__OTRA__') col.text = v;
+                        }),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (adminColonias.isEmpty || adminColoniaSel == '__OTRA__')
+                      _dlgField(
+                        col,
+                        'Colonia (mín. 3) *',
+                        inputFormatters: [SingleSpaceTextFormatter(maxLength: 100)],
+                        validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
+                      ),
                     _dlgField(
                       mun,
                       'Municipio (mín. 3) *',
@@ -439,19 +542,6 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
                       'Estado (mín. 3) *',
                       inputFormatters: [SingleSpaceTextFormatter(maxLength: 80)],
                       validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
-                    ),
-                    _dlgField(
-                      cp,
-                      'Código Postal (5) *',
-                      keyboard: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(5),
-                      ],
-                      validator: (v) =>
-                          (v == null || !RegExp(r'^\d{5}$').hasMatch(v.trim()))
-                              ? '5 dígitos requeridos'
-                              : null,
                     ),
                     DropdownButtonFormField<String>(
                       initialValue: pais,
@@ -577,6 +667,7 @@ class _ClientsAdminScreenState extends State<ClientsAdminScreen> {
       padding: const EdgeInsets.only(bottom: 8),
       child: TextFormField(
         controller: c,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         obscureText: obscure,
         keyboardType: keyboard,
         textCapitalization: caps,

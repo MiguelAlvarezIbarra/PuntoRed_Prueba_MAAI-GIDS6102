@@ -310,22 +310,247 @@ class ApiService {
   }
 
   Future<RegistroCatalogosResponse> obtenerCatalogosRegistro() async {
-    final json = await _request(
-      '/api/catalogos-registro',
-      method: 'GET',
-      auth: false,
+    try {
+      final uri = Uri.parse('$_baseUrl/api/catalogos-registro');
+      final resp = await _client
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.bodyBytes.isNotEmpty) {
+        final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+        if (decoded is Map<String, dynamic> && (decoded['paises'] is List)) {
+          return RegistroCatalogosResponse.fromJson(decoded);
+        }
+      }
+    } catch (_) {}
+
+    if (_baseUrl != AppConstants.renderApiUrl) {
+      try {
+        final uri = Uri.parse('${AppConstants.renderApiUrl}/api/catalogos-registro');
+        final resp = await _client
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 15));
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.bodyBytes.isNotEmpty) {
+          final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+          if (decoded is Map<String, dynamic> && (decoded['paises'] is List)) {
+            return RegistroCatalogosResponse.fromJson(decoded);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Respaldo directo con API internacional de paises (flagcdn) + catalogos integrados
+    List<String> paises = List<String>.from(AppConstants.paises);
+    try {
+      final resp = await _client
+          .get(Uri.parse('https://flagcdn.com/es/codes.json'))
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        final map = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+        if (map is Map<String, dynamic>) {
+          final set = <String>{...AppConstants.paises};
+          map.forEach((k, v) {
+            final nombre = v?.toString().trim() ?? '';
+            if (k.length == 2 && !k.startsWith('us-') && k != 'eu' && k != 'un' && nombre.isNotEmpty) {
+              set.add(nombre);
+            }
+          });
+          final sorted = set.toList()..remove('México')..sort();
+          paises = ['México', ...sorted];
+        }
+      }
+    } catch (_) {}
+
+    return RegistroCatalogosResponse(
+      paises: paises,
+      nacionalidades: AppConstants.nacionalidades,
+      profesiones: AppConstants.profesiones,
+      rangosIngreso: AppConstants.rangosIngreso
+          .map((m) => RangoIngresoItem(
+                id: m['id']?.toString() ?? '',
+                etiqueta: m['etiqueta']?.toString() ?? '',
+                valor: (m['valor'] as num?)?.toDouble() ?? 15000.0,
+              ))
+          .toList(),
+      estadosMexico: AppConstants.estadosMexicoCurp
+          .map((m) => EntidadFederativaItem(
+                clave: m['clave'] ?? 'GT',
+                nombre: m['nombre'] ?? '',
+              ))
+          .toList(),
     );
-    return RegistroCatalogosResponse.fromJson(json);
   }
 
   Future<CodigoPostalResponse> consultarCodigoPostal(String codigoPostal) async {
-    final json = await _request(
-      '/api/catalogos-registro/codigo-postal',
-      method: 'POST',
-      body: {'codigoPostal': codigoPostal},
-      auth: false,
+    final cp = codigoPostal.trim();
+    if (!RegExp(r'^\d{5}$').hasMatch(cp)) {
+      return CodigoPostalResponse(
+        encontrado: false,
+        codigoPostal: cp,
+        estado: '',
+        municipio: '',
+        colonias: const [],
+        mensaje: 'El código postal debe tener 5 dígitos',
+      );
+    }
+
+    // 1. Intentar backend configurado y luego Render oficial (con timeout rapido)
+    final candidatos = <String>[
+      _baseUrl,
+      if (_baseUrl != AppConstants.renderApiUrl) AppConstants.renderApiUrl,
+    ];
+    for (final base in candidatos) {
+      try {
+        final uri = Uri.parse('$base/api/catalogos-registro/codigo-postal');
+        final resp = await _client
+            .post(
+              uri,
+              headers: const {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({'codigoPostal': cp}),
+            )
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.bodyBytes.isNotEmpty) {
+          final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+          if (decoded is Map<String, dynamic>) {
+            final parsed = CodigoPostalResponse.fromJson(decoded);
+            if (parsed.encontrado) return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Respaldo directo en el dispositivo: Zippopotam + Nominatim OSM (instantaneo)
+    String estadoZip = '';
+    final colonias = <String>{};
+    try {
+      final zipResp = await _client
+          .get(Uri.parse('https://api.zippopotam.us/mx/$cp'))
+          .timeout(const Duration(seconds: 10));
+      if (zipResp.statusCode == 200 && zipResp.bodyBytes.isNotEmpty) {
+        final decoded = jsonDecode(utf8.decode(zipResp.bodyBytes, allowMalformed: true));
+        if (decoded is Map<String, dynamic>) {
+          final places = decoded['places'] as List<dynamic>? ?? [];
+          for (final p in places) {
+            if (p is Map<String, dynamic>) {
+              if (estadoZip.isEmpty) {
+                estadoZip = _normalizarEstadoMx(p['state']?.toString() ?? '');
+              }
+              final col = p['place name']?.toString().trim() ?? '';
+              if (col.length >= 3) colonias.add(col);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    String municipio = '';
+    String estadoNom = '';
+    try {
+      final nomResp = await _client
+          .get(
+            Uri.parse(
+              'https://nominatim.openstreetmap.org/search?postalcode=$cp&country=Mexico&format=json&addressdetails=1&limit=1',
+            ),
+            headers: const {'User-Agent': 'PuntoRedMobile/1.0'},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (nomResp.statusCode == 200 && nomResp.bodyBytes.isNotEmpty) {
+        final decoded = jsonDecode(utf8.decode(nomResp.bodyBytes, allowMalformed: true));
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map<String, dynamic>) {
+          final addr = (decoded.first as Map<String, dynamic>)['address'];
+          if (addr is Map<String, dynamic>) {
+            for (final key in ['borough', 'county', 'city', 'town', 'municipality']) {
+              final val = addr[key]?.toString().trim() ?? '';
+              if (val.isNotEmpty) {
+                municipio = val;
+                break;
+              }
+            }
+            estadoNom = _normalizarEstadoMx(addr['state']?.toString() ?? '');
+          }
+        }
+      }
+    } catch (_) {}
+
+    const respaldoLocal = <String, Map<String, dynamic>>{
+      '37800': {
+        'estado': 'Guanajuato',
+        'municipio': 'Dolores Hidalgo',
+        'colonias': ['Ciudad Dolores Hidalgo', 'Centro', '15 de Septiembre', 'San Cristobal', 'Loma Bonita'],
+      },
+      '06600': {
+        'estado': 'Ciudad de México',
+        'municipio': 'Cuauhtémoc',
+        'colonias': ['Juárez'],
+      },
+      '44100': {
+        'estado': 'Jalisco',
+        'municipio': 'Guadalajara',
+        'colonias': ['Guadalajara Centro'],
+      },
+      '64000': {
+        'estado': 'Nuevo León',
+        'municipio': 'Monterrey',
+        'colonias': ['Monterrey Centro', 'Centro'],
+      },
+      '76000': {
+        'estado': 'Querétaro',
+        'municipio': 'Querétaro',
+        'colonias': ['Centro', 'Centro Histórico'],
+      },
+    };
+
+    final local = respaldoLocal[cp];
+    final estadoFinal = estadoNom.isNotEmpty
+        ? estadoNom
+        : (estadoZip.isNotEmpty ? estadoZip : (local?['estado']?.toString() ?? ''));
+    final municipioFinal = municipio.isNotEmpty
+        ? municipio
+        : (local?['municipio']?.toString() ??
+            (estadoFinal == 'Ciudad de México' ? 'Ciudad de México' : ''));
+    if (colonias.isEmpty && local != null) {
+      for (final c in (local['colonias'] as List<dynamic>)) {
+        colonias.add(c.toString());
+      }
+    }
+
+    if (colonias.isNotEmpty || estadoFinal.isNotEmpty) {
+      return CodigoPostalResponse(
+        encontrado: true,
+        codigoPostal: cp,
+        estado: estadoFinal,
+        municipio: municipioFinal,
+        colonias: colonias.toList(),
+        mensaje: 'Dirección encontrada',
+      );
+    }
+
+    return CodigoPostalResponse(
+      encontrado: false,
+      codigoPostal: cp,
+      estado: '',
+      municipio: '',
+      colonias: const [],
+      mensaje: 'Código postal no encontrado; captura tu dirección manualmente',
     );
-    return CodigoPostalResponse.fromJson(json);
+  }
+
+  static String _normalizarEstadoMx(String raw) {
+    final norm = raw.trim();
+    if (norm.isEmpty) return '';
+    final lower = norm.toLowerCase();
+    if (lower.contains('distrito federal') || lower.contains('ciudad de mexico') || lower == 'cdmx') {
+      return 'Ciudad de México';
+    }
+    if (lower.contains('mexico') && lower.contains('estado')) return 'Estado de México';
+    if (lower.contains('nuevo leon')) return 'Nuevo León';
+    if (lower.contains('queretaro')) return 'Querétaro';
+    if (lower.contains('michoacan')) return 'Michoacán';
+    if (lower.contains('yucatan')) return 'Yucatán';
+    if (lower.contains('san luis potosi')) return 'San Luis Potosí';
+    return norm;
   }
 }
 

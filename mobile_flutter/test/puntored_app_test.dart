@@ -886,5 +886,51 @@ void main() {
       expect(rejected.comprobanteEnviadoCorreo, isTrue);
       expect(rejected.ticket?.cuerpo?['Resultado (-1 / 1)'], '-1');
     });
+
+    test('ApiService.consultarCodigoPostal hace fallback automatico a Zippopotam/Nominatim si backend no responde', () async {
+      final mockClient = MockClient((request) async {
+        final url = request.url.toString();
+        if (url.contains('/api/catalogos-registro/codigo-postal')) {
+          return http.Response('{"codigo":404,"mensaje":"No encontrado"}', 404);
+        }
+        if (url.contains('api.zippopotam.us/mx/37800')) {
+          return http.Response(
+            jsonEncode({
+              'country': 'Mexico',
+              'post code': '37800',
+              'places': [
+                {'place name': '15 de Septiembre', 'state': 'Guanajuato'},
+                {'place name': 'Ciudad Dolores Hidalgo', 'state': 'Guanajuato'},
+              ],
+            }),
+            200,
+          );
+        }
+        if (url.contains('nominatim.openstreetmap.org')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'address': {
+                  'county': 'Dolores Hidalgo',
+                  'state': 'Guanajuato',
+                },
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final api = ApiService(
+        client: mockClient,
+        initialBaseUrl: 'https://puntored-prueba-maai-gids6102.onrender.com',
+      );
+      final res = await api.consultarCodigoPostal('37800');
+      expect(res.encontrado, isTrue);
+      expect(res.estado, 'Guanajuato');
+      expect(res.municipio, 'Dolores Hidalgo');
+      expect(res.colonias, containsAll(['15 de Septiembre', 'Ciudad Dolores Hidalgo']));
+    });
   });
 }
