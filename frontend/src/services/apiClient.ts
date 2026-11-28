@@ -11,6 +11,7 @@ import type {
   ClienteResponse,
   ClienteSearchRequest,
   CodigoPostalResponse,
+  CorreoCheckResponse,
   CuentaAbonoRequest,
   CuentaConsultaRequest,
   CuentaResponse,
@@ -251,6 +252,13 @@ export const api = {
     requestJson<CodigoPostalResponse>('/api/catalogos-registro/codigo-postal', {
       method: 'POST',
       body: { codigoPostal },
+      auth: false,
+    }),
+
+  verificarCorreoDisponible: (correo: string) =>
+    requestJson<CorreoCheckResponse>('/api/catalogos-registro/verificar-correo', {
+      method: 'POST',
+      body: { correo },
       auth: false,
     }),
 

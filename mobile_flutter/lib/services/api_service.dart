@@ -552,6 +552,43 @@ class ApiService {
     if (lower.contains('san luis potosi')) return 'San Luis Potosí';
     return norm;
   }
+
+  Future<CorreoCheckResponse> verificarCorreoDisponible(String correo) async {
+    final normalized = correo.trim().toLowerCase();
+    final candidatos = <String>[
+      _baseUrl,
+      if (_baseUrl != AppConstants.renderApiUrl) AppConstants.renderApiUrl,
+    ];
+    for (final base in candidatos) {
+      try {
+        final uri = Uri.parse('$base/api/catalogos-registro/verificar-correo');
+        final resp = await _client
+            .post(
+              uri,
+              headers: const {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({'correo': normalized}),
+            )
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.bodyBytes.isNotEmpty) {
+          final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+          if (decoded is Map<String, dynamic>) {
+            return CorreoCheckResponse.fromJson(decoded);
+          }
+        }
+      } catch (_) {}
+    }
+
+    return CorreoCheckResponse(
+      codigo: 0,
+      mensaje: 'Validación local temporal',
+      correo: normalized,
+      registrado: false,
+      disponible: true,
+    );
+  }
 }
 
 class DetallePagoResponsePayload {

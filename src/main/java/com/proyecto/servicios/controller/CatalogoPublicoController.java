@@ -2,6 +2,8 @@ package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.catalogo.CodigoPostalRequest;
 import com.proyecto.servicios.model.catalogo.CodigoPostalResponse;
+import com.proyecto.servicios.model.catalogo.CorreoCheckRequest;
+import com.proyecto.servicios.model.catalogo.CorreoCheckResponse;
 import com.proyecto.servicios.model.catalogo.RegistroCatalogosResponse;
 import com.proyecto.servicios.service.RegistroCatalogoService;
 import jakarta.validation.Valid;
@@ -42,6 +44,19 @@ public class CatalogoPublicoController {
             @Valid @RequestBody CodigoPostalRequest request) {
         return new ResponseEntity<>(
                 registroCatalogoService.consultarCodigoPostal(request.getCodigoPostal()),
+                HttpStatus.OK
+        );
+    }
+
+    @PostMapping(
+            value = "/verificar-correo",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public ResponseEntity<CorreoCheckResponse> verificarCorreo(
+            @Valid @RequestBody CorreoCheckRequest request) {
+        return new ResponseEntity<>(
+                registroCatalogoService.verificarCorreoDisponible(request.getCorreo()),
                 HttpStatus.OK
         );
     }
